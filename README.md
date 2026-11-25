@@ -78,6 +78,15 @@ npm run build
 
 当前未接入自由生成的大模型、视觉识别或语音。完整菜谱检索默认使用公开 HowToCook 来源，无需密钥。下厨房为可选搜索来源，经服务端 Tavily 密钥调用；原页无法读取时明确显示仅链接或部分内容。它只能回答列明范围内的问题；之后接入模型时应继续保留确定的食材计算、结构化动作与当前状态校验。
 
+## AI 答疑（DeepSeek）
+
+常见问题仍由 `advisor.ts` 的规则在浏览器里回答；只有规则给出兜底的“暂不在内置答疑范围”时，才把问题发给 `/api/advice`，由 DeepSeek（`deepseek-chat`）生成建议。过敏与变质、起火、未收录菜的做法、代买等有意拒答的问题不会转给模型。份量计算、延长计时、改单灶等会改动计划的操作只由规则处理，模型不能修改计划。
+
+- 发送内容：问题、本餐的菜名与做法、按人数换算的用量、步骤、当前进度与剩余计时，以及最近 3 轮问答（`lib/advice/prompt.ts`）。服务端重新校验结构和长度，请求体上限 16 KB，回答上限 600 tokens，超时 30 秒。
+- 限流（`lib/advice/limits.ts`）：每个 IP 每分钟 5 次、每天 30 次，全站每天 300 次，按北京时间零点重置。计数放在一个全局 Durable Object（`AdviceQuota`）里，所有 Worker 实例共享；IP 只以加盐哈希保存。超限返回 429，页面保留规则回答并说明原因。
+- 密钥：`DEEPSEEK_API_KEY` 只通过 Cloudflare Secret 设置（`npx wrangler secret put DEEPSEEK_API_KEY --name zhangshao`），不写进源码。未设置时接口返回 503，页面静默退回规则答疑。本地开发可写在不提交的 `.dev.vars` 里；`DEEPSEEK_BASE_URL`、`DEEPSEEK_MODEL` 可选，用于指向代理或模拟服务。
+- AI 回答以黄色卡片显示并标注“AI 生成”，回答依据注明未经人工核对；模型同样看不到食物，不能判断熟度。
+
 ## 手机使用与到点提醒
 
 网站可以“添加到主屏幕”，以独立应用的方式打开（`public/manifest.webmanifest`，图标由 `scripts/generate-app-icons.mjs` 生成）。`public/sw.js` 只负责可安装和点击通知回到页面，不缓存任何内容，部署后不会出现旧版本。

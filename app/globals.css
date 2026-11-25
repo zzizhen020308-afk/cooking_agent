@@ -84,3 +84,11 @@
 /* Keep the request card header on one line on phones. */
 .section-kicker,.library-entry{white-space:nowrap}
 @media (max-width:420px){.library-entry{font-size:12px}}
+
+/* AI answers in the cooking help panel. */
+.help-answer.ai{background:var(--yolk-soft);border-color:#f1dca0}
+.help-answer.ai>h3{color:#8a5a10}
+.help-answer.ai>p{color:#6f5a32}
+.help-answer.pending{background:#fbf6e6;border-style:dashed;border-color:#ecd9a8}
+.help-answer.pending>p{margin:0;color:#a0844a;animation:ai-wait 1.4s ease-in-out infinite}
+@keyframes ai-wait{50%{opacity:.45}}

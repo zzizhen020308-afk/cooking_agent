@@ -29,3 +29,6 @@ const worker = {
 };
 
 export default worker;
+
+// Durable Object classes must be exported from the Worker entry.
+export {AdviceQuota} from "../lib/advice/quota-object";

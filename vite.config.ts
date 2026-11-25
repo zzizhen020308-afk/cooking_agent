@@ -18,6 +18,11 @@ const managedLinux = readExecutionProfile() === "managed-linux";
 const localBindingConfig = {
   main: "./worker/index.ts",
   compatibility_flags: ["nodejs_compat"],
+  // Global rate limiter for the AI cooking-advice endpoint (app/api/advice).
+  durable_objects: {
+    bindings: [{ name: "ADVICE_QUOTA", class_name: "AdviceQuota" }],
+  },
+  migrations: [{ tag: "v1", new_sqlite_classes: ["AdviceQuota"] }],
   d1_databases: d1
     ? [
         {
