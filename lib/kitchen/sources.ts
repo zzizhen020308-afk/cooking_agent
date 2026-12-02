@@ -2,7 +2,7 @@ import { VARIANT_SOURCES } from './variants.ts';
 import { WEB_SOURCE_NOTES } from './web-recipes.ts';
 import { LIBRARY_SOURCE_NOTES, SOURCE_SNAPSHOT } from './library.ts';
 export type Evidence = { label: string; url?: string; note?: string };
-export const CONTENT_VERSION = '2026.11.12';
+export const CONTENT_VERSION = '2026.12.02';
 const github = 'https://github.com/Anduin2017/HowToCook/blob/master/';
 const hoc = (path: string) => github + encodeURI(path);
 export type RecipePlatform = 'HowToCook' | '下厨房' | '维基教科书';
@@ -181,7 +181,7 @@ export const RECIPE_SOURCES: Record<string, RecipeSource> = {
       {
         kind: 'edited' as const,
         label: '掌勺整理版 · 参考 HowToCook',
-        checkedAt: '2026-11-12',
+        checkedAt: s.checkedAt ?? '2026-11-12',
         note: s.note,
         snapshot: SOURCE_SNAPSHOT,
         references: [
@@ -252,6 +252,10 @@ export const BUYING_TIPS: Record<string, string> = {
   tofu: '选择嫩豆腐；净含量不包含额外包装重量。',
   salt: '已有足量时不重复购买。调味可少量分次加入。',
   oil: '已有足量时不重复买整瓶，按本餐需求备好即可。',
+  crucian: '可请摊主代为去鳞、去内脏；按整条重量购买，回家再冲洗擦干。',
+  enoki: '选根部不发黄、无黏液的；开封后尽快吃完，一定煮透再吃。',
+  rice: '已有大米时不重复购买；本版按生米重量计算。',
+  'bean-sprout': '选当天新鲜、无异味的豆芽，买回尽快食用。',
 };
 
 export const FIRE_EVIDENCE: Evidence = {

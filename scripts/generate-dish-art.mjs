@@ -315,6 +315,56 @@ const P = {
     `<path d="M-20 0H20" stroke-width="10" stroke-linecap="round" fill="none"/>`,
     `<path d="M-20 0H20" stroke="#3f7d2c" stroke-width="10" stroke-linecap="round"/><path d="M-19 -1.5H19" stroke="#6bb04a" stroke-width="5" stroke-linecap="round"/>`,
   ],
+  fatLeanSlice: () => [
+    `<path d="M-30 -3Q-27 -15 -8 -15Q14 -17 29 -8Q34 0 27 7Q8 14 -12 13Q-31 11 -30 -3Z"/>`,
+    `<path d="M-30 -3Q-27 -15 -8 -15Q14 -17 29 -8Q34 0 27 7Q8 14 -12 13Q-31 11 -30 -3Z" fill="#a8461f"/>` +
+      `<path d="M-29 -1Q-26 -11 -8 -11Q13 -13 28 -5Q30 -1 28 2Q6 -4 -14 0Q-26 2 -29 -1Z" fill="#f2dbb2" opacity=".95"/>` +
+      `<path d="M-30 -3Q-27 -15 -8 -15Q14 -17 29 -8" stroke="#6e2a10" stroke-width="3" fill="none" stroke-linecap="round"/>` +
+      shine('M-18 -8Q2 -11 18 -6', 2, 0.5),
+  ],
+  garlicSprout: () => [
+    `<path d="M-26 0H26" stroke-width="9" stroke-linecap="round" fill="none"/>`,
+    `<path d="M-26 0H4" stroke="#3f8a34" stroke-width="9" stroke-linecap="round"/><path d="M4 0H26" stroke="#eef3d6" stroke-width="9" stroke-linecap="round"/><path d="M-24 -1.5H2" stroke="#74b85a" stroke-width="3.5" stroke-linecap="round"/>`,
+  ],
+  beanSprout: (rand) => {
+    const bend = (rand() - 0.5) * 30,
+      d = `M-26 0Q0 ${f(bend)} 24 ${f(bend / 3)}`;
+    return `<path d="${d}" transform="translate(1.5 2.5)" stroke="#3b2614" stroke-opacity=".14" stroke-width="5" stroke-linecap="round" fill="none"/><path d="${d}" stroke="#f6f1dc" stroke-width="4.5" stroke-linecap="round" fill="none"/><ellipse cx="-27" rx="6" ry="4.5" fill="#efd86a"/>`;
+  },
+  eggplantStrip: () => [
+    `<rect x="-34" y="-10" width="68" height="20" rx="9"/>`,
+    `<rect x="-34" y="-10" width="68" height="20" rx="9" fill="#c98a52"/><path d="M-34 -1A9 9 0 0 1 -25 -10H25A9 9 0 0 1 34 -1V1H-34Z" fill="#5a2a6e"/><path d="M-26 5H24" stroke="#e0a868" stroke-width="3" stroke-linecap="round"/>` +
+      shine('M-22 -6H18', 2, 0.35),
+  ],
+  waterSpinach: (rand) => {
+    const len = 60 + rand() * 30,
+      bend = (rand() - 0.5) * 24,
+      stem = `M${f(-len / 2)} 0Q0 ${f(bend)} ${f(len / 2)} 0`,
+      tip = len / 2;
+    return [
+      `<path d="${stem}" stroke-width="9" stroke-linecap="round" fill="none"/>`,
+      `<path d="${stem}" stroke="#9ccf6e" stroke-width="9" stroke-linecap="round" fill="none"/><path d="${stem}" stroke="#d9efb8" stroke-width="3" stroke-linecap="round" fill="none"/>` +
+        `<path d="M${f(tip - 6)} 0L${f(tip + 34)} -12L${f(tip + 24)} 0L${f(tip + 34)} 12Z" fill="#2f7d38"/><path d="M${f(tip - 4)} 0H${f(tip + 26)}" stroke="#63b260" stroke-width="2" stroke-linecap="round"/>`,
+    ];
+  },
+  enoki: (rand) => {
+    let s = '';
+    for (let i = 0; i < 9; i++) {
+      const x = (i - 4) * 4.5 + (rand() - 0.5) * 3,
+        len = 46 + rand() * 14,
+        b = (rand() - 0.5) * 10;
+      s += `<path d="M${f(x)} ${f(len / 2)}Q${f(x + b)} 0 ${f(x + b / 2)} ${f(-len / 2)}" stroke="#fbf8ec" stroke-width="3.6" stroke-linecap="round" fill="none"/><circle cx="${f(x + b / 2)}" cy="${f(-len / 2 - 2)}" r="3.6" fill="#f2e6c2" stroke="#d9c79a" stroke-width=".8"/>`;
+    }
+    return [`<rect x="-24" y="-32" width="48" height="64" rx="18"/>`, s];
+  },
+  porkPale: (rand) => {
+    const d = blob(rand, 24, 8, 0.18);
+    return [
+      `<path d="${d}" transform="scale(1 .62)"/>`,
+      `<path d="${d}" transform="scale(1 .62)" fill="#ecc8a6"/><path d="${blob(rand, 12, 6, 0.3)}" transform="translate(-4 -2) scale(1 .6)" fill="#f6dcc1"/>` +
+        shine('M-14 -6Q0 -10 12 -6', 2, 0.4),
+    ];
+  },
 };
 
 // ---------- small garnishes ----------
@@ -353,6 +403,62 @@ const mix =
   (...makers) =>
   (rand, i) =>
     makers[i % makers.length](rand);
+/** A clipped tangle of noodle strands, like the scallion-noodles mound. */
+function noodleNest(r, n, R, edge, colors) {
+  let strands = '';
+  for (let i = 0; i < n; i++) {
+    const th = r() * Math.PI,
+      ox = (r() - 0.5) * R * 1.4,
+      oy = (r() - 0.5) * R * 1.4,
+      ph = r() * TAU,
+      pts = [];
+    for (let k = -5; k <= 5; k++) {
+      const t = k * 36,
+        w = Math.sin(k * 1.25 + ph) * 20;
+      pts.push([
+        CX + ox + Math.cos(th) * t - Math.sin(th) * w,
+        CY + oy + Math.sin(th) * t + Math.cos(th) * w,
+      ]);
+    }
+    let d = `M${f(pts[0][0])} ${f(pts[0][1])}`;
+    for (let k = 1; k < pts.length - 1; k++)
+      d += `Q${f(pts[k][0])} ${f(pts[k][1])} ${f((pts[k][0] + pts[k + 1][0]) / 2)} ${f((pts[k][1] + pts[k + 1][1]) / 2)}`;
+    strands += `<path d="${d}" stroke="${edge}" stroke-width="12" fill="none" stroke-linecap="round"/><path d="${d}" stroke="${pick(r, colors)}" stroke-width="8.5" fill="none" stroke-linecap="round"/>`;
+  }
+  return `<clipPath id="nest"><circle cx="${CX}" cy="${CY}" r="${R}"/></clipPath><g clip-path="url(#nest)">${strands}</g>`;
+}
+
+/** A whole braised fish on an oval plate, glazed brown and topped with aromatics. */
+function braisedFish(r) {
+  const body = 'M-200 0C-140 -92 50 -88 128 -20L196 -66Q182 0 196 66L128 20C50 88 -140 92 -200 0Z';
+  let top = '';
+  for (let i = 0; i < 40; i++)
+    top += place(
+      CX - 130 + r() * 230,
+      CY + (r() - 0.5) * 70,
+      (r() - 0.5) * 80,
+      1,
+      i % 4 === 0
+        ? P.chili()
+        : `<path d="${blob(r, 5, 5, 0.3)}" fill="${pick(r, ['#f9f0d2', '#f1d27a', '#5fa844', '#d9eeb0'])}"/>`,
+    );
+  return (
+    ovalPlate('#8a4a26') +
+    `<ellipse cx="${CX}" cy="${CY + 6}" rx="236" ry="120" fill="#7a3414" opacity=".5"/>` +
+    `<g transform="translate(${CX + 4} ${CY + 9})" fill="#3b2614" opacity=".22"><path d="${body}"/></g>` +
+    `<defs><linearGradient id="fish" x2="0" y2="1"><stop stop-color="#5e2a10"/><stop offset=".5" stop-color="#9a4e22"/><stop offset="1" stop-color="#c47e42"/></linearGradient></defs>` +
+    `<g transform="translate(${CX} ${CY})"><path d="${body}" fill="url(#fish)" stroke="#5a2a10" stroke-width="2"/>` +
+    `<path d="M128 -20L196 -66Q182 0 196 66L128 20Q138 0 128 -20Z" fill="#7a3a16"/><path d="M146 -24L184 -48M150 0H186M146 24L184 48" stroke="#5a2a10" stroke-width="2" stroke-linecap="round"/>` +
+    `<path d="M-140 -48Q-120 0 -140 48" stroke="#5a2a10" stroke-width="3" fill="none"/><circle cx="-168" cy="-10" r="8" fill="#f4e6cc"/><circle cx="-168" cy="-10" r="4" fill="#22180f"/>` +
+    `<path d="M-90 -50L-62 26M-26 -56L2 32M38 -50L64 28" stroke="#d99a5a" stroke-width="6" stroke-linecap="round" opacity=".8"/>` +
+    `<path d="M-110 -66Q0 -84 100 -42" stroke="#fff" stroke-opacity=".3" stroke-width="5" fill="none" stroke-linecap="round"/></g>` +
+    top
+  );
+}
+
+const tint = (color, opacity, R = 150) =>
+  `<circle cx="${CX}" cy="${CY}" r="${R}" fill="${color}" opacity="${opacity}"/>`;
+
 const DISHES = {
   'braised-pork': {
     table: '#f2d6bf',
@@ -764,6 +870,136 @@ const DISHES = {
       sauce(r, '#7a4a22', 0.25, 122) +
       scatter(r, { n: 18, R: 100, minD: 34 }, P.porkSlice) +
       scatter(r, { n: 44, R: 104, minD: 14 }, P.scape),
+  },
+  'twice-cooked-pork': {
+    table: '#f4d6c0',
+    draw: (r) =>
+      plate('#b5492c') +
+      sauce(r, '#b8401e', 0.38, 124) +
+      scatter(
+        r,
+        { n: 20, R: 100, minD: 34 },
+        mix(P.fatLeanSlice, P.fatLeanSlice, (x) => P.pepper(x)),
+      ) +
+      scatter(r, { n: 22, R: 104, minD: 16 }, P.garlicSprout) +
+      garlic(r, 10),
+  },
+  'potato-ribs': {
+    table: '#f3dfc2',
+    draw: (r) =>
+      plate('#8a4a26') +
+      sauce(r, '#7a3414', 0.45, 126) +
+      scatter(
+        r,
+        { n: 16, R: 100, minD: 42 },
+        mix(() => P.rib('#8f3a16', '#b8602a'), P.potatoWedge),
+      ) +
+      tint('#8a4a1c', 0.12, 140) +
+      scallion(r, 16),
+  },
+  'yellow-braised-chicken': {
+    table: '#f0dcbc',
+    draw: (r) =>
+      bowl('#8a5a2c', '#b9773a', '#7a4518') +
+      scatter(
+        r,
+        { n: 20, R: 128, minD: 44 },
+        mix(
+          (x) => P.chicken(x, 26, '#a8622a', '#c98a4a'),
+          P.mushroom,
+          (x) => P.pepper(x),
+          P.potatoWedge,
+        ),
+      ) +
+      dots(r, 8, 140, '#c8301e', 4),
+  },
+  'boiled-pork-slices': {
+    table: '#f6d3c0',
+    draw: (r) =>
+      bowl('#b12f1a', '#e0542e', '#a8240f') +
+      scatter(r, { n: 22, R: 130, minD: 40 }, P.porkPale) +
+      scatter(r, { n: 12, R: 136, minD: 24 }, P.chili) +
+      dots(r, 40, 140, '#5a1e0c', 3) +
+      garlic(r, 22, 130) +
+      scallion(r, 24, 140),
+  },
+  'braised-fish': {
+    table: '#f1dcc4',
+    zoom: 1.08,
+    draw: (r) => braisedFish(r),
+  },
+  'braised-prawns': {
+    table: '#f7d6c2',
+    draw: (r) =>
+      plate('#c2411f') +
+      sauce(r, '#b8401e', 0.45, 128) +
+      ring(8, 100, P.shrimp, { turn: 0, s: 1.3 }) +
+      place(CX, CY, -20, 1.2, P.shrimp()) +
+      tint('#b8401e', 0.16, 150) +
+      scatter(r, { n: 14, R: 118 }, (x) => P.shred(x, 24, '#5fa844', 5)),
+  },
+  'fish-fragrant-eggplant': {
+    table: '#efdcdf',
+    draw: (r) =>
+      plate('#5a2a6e') +
+      sauce(r, '#b23a1c', 0.4, 124) +
+      scatter(r, { n: 20, R: 100, minD: 30 }, P.eggplantStrip) +
+      dots(r, 40, 108, '#8a4a2c', 4.5) +
+      scallion(r, 18),
+  },
+  'garlic-water-spinach': {
+    table: '#e3edcc',
+    draw: (r) =>
+      plate('#3f8f3a') +
+      scatter(r, { n: 34, R: 96, minD: 14, s: [1.05, 1.25] }, P.waterSpinach) +
+      garlic(r, 40, 100),
+  },
+  'steamed-egg': {
+    table: '#f8e8b8',
+    draw: (r) =>
+      bowl('#e0a92e', '#fde9a8', '#f1c65a') +
+      `<path d="${blob(r, 46, 9, 0.4)}" transform="translate(${CX + 28} ${CY - 8})" fill="#b8741e" opacity=".22"/>` +
+      `<path d="M318 252Q370 226 412 260T478 296" stroke="#6b3a1c" stroke-width="7" stroke-linecap="round" fill="none" opacity=".65"/>` +
+      dots(r, 9, 120, '#d99a2a', 6) +
+      scallion(r, 22, 110),
+  },
+  'enoki-salad': {
+    table: '#efe8d2',
+    draw: (r) =>
+      plate('#6a5420') +
+      sauce(r, '#6b3a1c', 0.3, 122) +
+      scatter(r, { n: 7, R: 78, minD: 56, s: [1.35, 1.6] }, P.enoki) +
+      garlic(r, 24, 104) +
+      scallion(r, 18) +
+      dots(r, 10, 104, '#d2362a', 3),
+  },
+  'tomato-egg-noodles': {
+    table: '#f8dcc0',
+    draw: (r) =>
+      bowl('#d8432b', '#f3b070', '#e08a50') +
+      noodleNest(r, 30, 150, '#c99a5a', ['#f3dcae', '#efd3a0', '#f6e2b8']) +
+      scatter(
+        r,
+        { n: 10, R: 108, minD: 44 },
+        mix(P.tomato, (x) => P.egg(x, 26)),
+      ) +
+      scallion(r, 18, 130),
+  },
+  'century-egg-congee': {
+    table: '#ece6d4',
+    draw: (r) =>
+      bowl('#3b5a4a', '#fbf7ec', '#eee3c8') +
+      bits(
+        r,
+        22,
+        128,
+        (x) =>
+          `<rect x="-8" y="-8" width="16" height="16" rx="3" fill="${pick(x, ['#4a3320', '#6d7a5c', '#3b2a18'])}" opacity=".9"/>`,
+      ) +
+      scatter(r, { n: 22, R: 130 }, (x) => P.shred(x, 26, '#e7c2a4', 5)) +
+      scatter(r, { n: 14, R: 130 }, (x) => P.shred(x, 18, '#f1d27a', 3)) +
+      dots(r, 14, 132, '#7cc05a', 6) +
+      scallion(r, 20, 135),
   },
 };
 

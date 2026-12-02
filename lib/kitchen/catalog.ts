@@ -91,6 +91,13 @@ export const INGREDIENTS: Record<string, Ingredient> = Object.fromEntries(
     ['fishsoy', '蒸鱼豉油', 'ml', '调味', '◦'],
     ['zucchini', '西葫芦', 'g', '生鲜', '🥒'],
     ['garlic-scape', '蒜苔', 'g', '生鲜', '🌿'],
+    ['garlic-sprout', '蒜苗', 'g', '生鲜', '🌿'],
+    ['star-anise', '八角', 'g', '调味', '◦'],
+    ['bean-sprout', '绿豆芽', 'g', '生鲜', '🌱'],
+    ['crucian', '整条鲫鱼', 'g', '生鲜', '🐟'],
+    ['water-spinach', '空心菜', 'g', '生鲜', '🥬'],
+    ['enoki', '金针菇', 'g', '生鲜', '🍄'],
+    ['rice', '大米', 'g', '生鲜', '🍚'],
   ].map(([id, name, unit, category, icon]) => [id, { id, name, unit, category, icon }]),
 ) as Record<string, Ingredient>;
 export const DEFAULT_PANTRY = [
@@ -579,6 +586,19 @@ const REFERENCE_PACKS: Record<string, [number, number][]> = {
   fishsoy: [[450, 1590]],
   zucchini: [[400, 590]],
   'garlic-scape': [[300, 990]],
+  'garlic-sprout': [[250, 490]],
+  'star-anise': [[30, 490]],
+  'bean-sprout': [[300, 290]],
+  crucian: [
+    [500, 1890],
+    [750, 2690],
+  ],
+  'water-spinach': [[500, 590]],
+  enoki: [
+    [150, 290],
+    [300, 490],
+  ],
+  rice: [[1000, 790]],
 };
 export const referencePacks: ReferencePack[] = Object.entries(REFERENCE_PACKS).flatMap(
   ([ingredientId, packs]) =>

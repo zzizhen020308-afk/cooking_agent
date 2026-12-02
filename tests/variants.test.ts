@@ -29,8 +29,8 @@ const input = {
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 
 test('dish identities are separate from independently selectable recipe revisions', () => {
-  assert.equal(DISHES.length, 34);
-  assert.equal(RECIPES.length, 41);
+  assert.equal(DISHES.length, 46);
+  assert.equal(RECIPES.length, 53);
   assert.equal(DISHES.filter((d) => recipesForDish(d.id).length > 1).length, 7);
   for (const dish of DISHES) {
     assert.ok(recipesForDish(dish.id).some((r) => r.id === dish.defaultRecipeId));

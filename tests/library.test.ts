@@ -24,10 +24,10 @@ import { answerCookingQuestion } from '../lib/kitchen/advisor.ts';
 const fixed = 1800000000000;
 const input = { servings: 2, budget: 10000, pantry: DEFAULT_PANTRY };
 
-test('all 34 dishes and every recipe alias round-trip to the canonical dish', () => {
-  assert.equal(DISHES.length, 34);
-  assert.equal(RECIPES.length, 41);
-  assert.equal(new Set(RECIPES.map((r) => r.id)).size, 41);
+test('all 46 dishes and every recipe alias round-trip to the canonical dish', () => {
+  assert.equal(DISHES.length, 46);
+  assert.equal(RECIPES.length, 53);
+  assert.equal(new Set(RECIPES.map((r) => r.id)).size, 53);
   for (const r of RECIPES)
     for (const alias of r.aliases) assert.deepEqual(parseRequest(alias), [r.dishId], alias);
   assert.deepEqual(parseRequest('我今天想做宫爆鸡丁、蒸鲈鱼和紫菜鸡蛋汤，3人份，预算100元'), [
@@ -78,7 +78,7 @@ test('all added source links point to the verified immutable recipe snapshot', (
   for (const r of LIBRARY_RECIPES) {
     const source = RECIPE_SOURCES[r.id];
     assert.equal(source.snapshot, SOURCE_SNAPSHOT);
-    assert.match(source.checkedAt, /^2026-11-12$/);
+    assert.match(source.checkedAt, /^2026-(11-12|12-02)$/);
     assert.ok(source.note.length > 20);
     assert.ok(source.references[0].url?.includes(`/blob/${SOURCE_SNAPSHOT}/dishes/`));
   }

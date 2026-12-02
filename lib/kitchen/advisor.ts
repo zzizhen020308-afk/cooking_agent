@@ -60,7 +60,15 @@ export const planKey = (plan: Plan) =>
     plan.input.pantry,
   ]);
 const MEAT_IDS = ['pork', 'ribs', 'chicken', 'wings', 'beef', 'lean-pork', 'mince-pork'];
-const SOFTENING_IDS = ['braised-pork', 'yam-ribs', 'sweet-sour-ribs', 'tomato-beef', 'corn-ribs'];
+const SOFTENING_IDS = [
+  'braised-pork',
+  'yam-ribs',
+  'sweet-sour-ribs',
+  'tomato-beef',
+  'corn-ribs',
+  'potato-ribs',
+];
+const FISH_IDS = ['bass', 'crucian'];
 const duration = (s: number) =>
   s <= 0 ? '已到参考时间，请检查状态' : s < 60 ? `约 ${s} 秒` : `约 ${Math.ceil(s / 60)} 分钟`;
 const selectedRecipes = (p: Plan) => p.recipes;
@@ -484,9 +492,9 @@ export function answerCookingQuestion(question: string, ctx: AdviceContext): Adv
         '鸡肉请用食物温度计检查最厚处，避开骨头，至少达到约 74°C；没达到就继续加热后复测。',
       );
       a.sources.push(POULTRY_EVIDENCE);
-    } else if (recipe.ingredients.some((i) => i.id === 'shrimp' || i.id === 'bass')) {
+    } else if (recipe.ingredients.some((i) => i.id === 'shrimp' || FISH_IDS.includes(i.id))) {
       a.paragraphs.push(
-        recipe.ingredients.some((i) => i.id === 'bass')
+        recipe.ingredients.some((i) => FISH_IDS.includes(i.id))
           ? '鱼最厚处中心温度至少约 63°C，鱼肉不再透明且易分离；未达到就继续加热后复测。'
           : '检查虾肉最厚处呈珠白色、完全不透明，外壳变红或计时结束不能单独证明熟度。',
       );
