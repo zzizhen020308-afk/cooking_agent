@@ -11,6 +11,8 @@
     "build": "node scripts/run-framework.mjs build",
     "start": "node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js dev --config dist/server/wrangler.json --local --persist-to .wrangler/state --ip 127.0.0.1 --inspector-port 0",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
+    "format": "prettier --write app/page.tsx app/layout.tsx app/globals.css \"app/api/**/*.ts\" \"components/kitchen/**\" \"lib/kitchen/**\" \"lib/advice/**\" hooks/use-cooking-alerts.ts \"tests/**\" worker/index.ts scripts/generate-dish-art.mjs scripts/generate-app-icons.mjs scripts/verify-live-recipe.ts",
+    "format:check": "prettier --check app/page.tsx app/layout.tsx app/globals.css \"app/api/**/*.ts\" \"components/kitchen/**\" \"lib/kitchen/**\" \"lib/advice/**\" hooks/use-cooking-alerts.ts \"tests/**\" worker/index.ts scripts/generate-dish-art.mjs scripts/generate-app-icons.mjs scripts/verify-live-recipe.ts",
     "db:generate": "drizzle-kit generate",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "typecheck": "tsc --noEmit"
@@ -54,6 +56,7 @@
     "eslint": "9.39.4",
     "eslint-config-next": "16.3.4",
     "json-rpc-2.0": "1.7.1",
+    "prettier": "3.10.1",
     "raw-body": "3.0.2",
     "react-server-dom-webpack": "19.2.6",
     "tailwindcss": "4.2.1",
