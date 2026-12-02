@@ -37,7 +37,10 @@ npm run dev -- --host 127.0.0.1
 npm test
 npm run typecheck
 npm run build
+npm run format        # 改代码后格式化；npm run format:check 只检查
 ```
+
+项目自己的代码由 Prettier 统一格式（`.prettierrc.json`），建站模板文件不在范围内。整体格式化的提交记录在 `.git-blame-ignore-revs`，运行 `git config blame.ignoreRevsFile .git-blame-ignore-revs` 后 `git blame` 会跳过它。
 
 开发地址默认 `http://127.0.0.1:5173/`，以启动输出为准。
 

@@ -1,0 +1,4 @@
+# Pure formatting commits, skipped by `git blame` when configured with:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# Format the app's own code with Prettier
+9f6081cae80527954ada131b9977d6ab4a4dcf32
