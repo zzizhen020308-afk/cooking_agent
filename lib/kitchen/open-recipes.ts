@@ -1,5 +1,6 @@
 import type { RecipeStep } from './catalog.ts';
 import { howToCookSourceIdentity } from './sources.ts';
+import { followPan, mergeSourceSteps, type PlannedSourceStep } from './step-merge.ts';
 import {
   recipeContentState,
   type RawRecipeFields,
@@ -19,7 +20,7 @@ export type OpenRecipeCandidate = RawRecipeFields & {
   snapshot: string;
   license: 'Unlicense';
   baseServings?: number;
-  plannedSteps: RecipeStep[];
+  plannedSteps: PlannedSourceStep[];
   warnings: string[];
   blockingIssues: string[];
   notes: string[];
@@ -382,7 +383,11 @@ function portions(text: string): { baseServings?: number; servingsText?: string 
   return range ? { servingsText: range[0] } : {};
 }
 function ingredientFact(line: string): RawRecipeFields['ingredients'][number] {
-  const value = clean(line.replace(/^\s*[-*+]\s*/, ''));
+  const value = clean(line.replace(/^\s*[-*+]\s*/, '')).replace(/[～〜]/g, '~');
+  // "鸡腿 = 两只" / "盐：3g": the name is everything before the first = or colon.
+  const assigned = value.match(/^([^=＝:：]+?)\s*[=＝:：]\s*(.+)$/);
+  if (assigned && !/^\d/.test(assigned[1].trim()))
+    return { name: assigned[1].trim(), quantityText: assigned[2].trim() };
   const numeric = value.match(
     /^(.+?)\s+(\d+(?:\.\d+)?(?:\s*[-–~到至]\s*\d+(?:\.\d+)?)?\s*(?:kg|ml|g|L|千克|公斤|毫升|升|克|斤|两|个|只|根|颗|片|瓣|勺|匙|杯|碗|块|条|把))(.*)$/i,
   );
@@ -417,15 +422,17 @@ export function planOpenRecipeStep(
           number * (/小时/.test(unit) ? 60 : /秒|^s(?:econds?)?$/i.test(unit) ? 1 / 60 : 1),
         ),
       )
-    : /(?:切|剁|洗|打散|去皮|去蒂|去壳)/.test(text)
-      ? 4
-      : /(?:收汁|出锅|装盘|盛出|搅拌|翻匀)/.test(text)
-        ? 2
-        : /(?:煮沸|烧开)/.test(text)
-          ? 5
-          : /(?:翻炒|煸炒|炒至|炒香)/.test(text)
-            ? 3
-            : 3;
+    : /(?:切|剁|洗|打散|去皮|去蒂|去壳|拍)/.test(text)
+      ? 3
+      : /(?:煮沸|烧开|煮开)/.test(text)
+        ? 4
+        : /收汁/.test(text)
+          ? 3
+          : /(?:翻炒|煸炒|炒至|炒香|炒匀|煎)/.test(text)
+            ? 2
+            : /(?:倒入|放入|加入|下入|淋入|撒入|出锅|装盘|盛出|盛盘|关火)/.test(text)
+              ? 1
+              : 2;
   const title =
     text
       .split(/[，。；（(]/)[0]
@@ -463,10 +470,16 @@ export function planOpenRecipeStep(
     duration &&
     step.burner &&
     /(?:盖.*盖|加盖|小火.*(?:焖|炖|蒸)|(?:焖|炖|蒸).*(?:分钟|小时))/.test(text) &&
-    !/(?:翻炒|搅拌|不停|拨动)/.test(text)
+    !/(?:不停|不断|一直|期间.{0,4}(?:搅拌|翻炒)|拨动)/.test(text)
   ) {
     step.passive = true;
     step.waitKind = /蒸/.test(text) ? '蒸制' : '炖煮';
+    // Name a waiting step after the wait itself, not a quick action before it ("翻炒均匀后").
+    const waitClause = text
+      .split(/[，。；（(]/)
+      .map((c) => c.trim())
+      .find((c) => /盖|焖|炖|蒸|煮/.test(c));
+    if (waitClause) step.title = waitClause.slice(0, 75);
   }
   return step;
 }
@@ -489,19 +502,34 @@ export function parseOpenRecipeMarkdown(
     .filter((l) => /^\s*[-*+]\s+/.test(l))
     .map(ingredientFact)
     .filter((i) => i.name);
-  const steps: string[] = [];
-  let current = '';
+  const steps: string[] = [],
+    sections: (string | undefined)[] = [];
+  let current = '',
+    sectionName: string | undefined;
+  const flush = () => {
+    if (current) {
+      steps.push(current);
+      sections.push(sectionName);
+    }
+    current = '';
+  };
   for (const raw of operations) {
+    const heading = raw.match(/^###\s+(.+)$/);
+    if (heading) {
+      flush();
+      sectionName = clean(heading[1]);
+      continue;
+    }
     const value = clean(raw);
-    if (!value || /^###\s|^!\[/.test(raw)) continue;
+    if (!value || /^!\[/.test(raw)) continue;
     const marker = value.match(/^(?:\d+[.、)）]|[-*+])\s+(.*)$/);
     if (marker) {
-      if (current) steps.push(current);
+      flush();
       current = marker[1];
     } else if (current) current += '\n' + value;
     else if (value && !/^#/.test(value)) current = value;
   }
-  if (current) steps.push(current);
+  flush();
   const url = sourceUrl(path),
     identity = howToCookSourceIdentity(url);
   if (!identity || !title) return null;
@@ -510,7 +538,7 @@ export function parseOpenRecipeMarkdown(
     warnings: string[] = [];
   if (!ingredients.length || !steps.length)
     blockingIssues.push('原文未取得完整的计算用料与操作分区，需手动核对。');
-  if (ingredients.length > 40 || steps.length > 20)
+  if (ingredients.length > 40 || steps.length > 60)
     blockingIssues.push('原文超过当前支持的食材或步骤数量，需手动简化核对。');
   if (!base.baseServings) blockingIssues.push('原文未明确唯一适用人数，请先确认基准人数。');
   if (calculation.filter((l) => /^(?:###|.*基础量|每份面条)/.test(l)).length > 1)
@@ -523,11 +551,17 @@ export function parseOpenRecipeMarkdown(
   const optional = steps.filter((s) => /可选|(?:可|可以)(?:撒|加入|加点|加上)/.test(s));
   if (optional.length) notes.push(...optional.map((s) => '原谱可选操作：' + s));
   let equipment: RecipeStep['equipment'] = path.startsWith('dishes/soup/') ? '汤锅' : '炒锅';
-  const plannedSteps = steps.map((detail, index) => {
-    const step = planOpenRecipeStep(detail, index, equipment);
-    if (step.equipment) equipment = step.equipment;
-    return step;
-  });
+  const sourceLines = steps.map((text, i) => ({ text, section: sections[i] }));
+  const perLine = followPan(
+    sourceLines,
+    steps.map((detail, index) => {
+      const step = planOpenRecipeStep(detail, index, equipment);
+      if (step.equipment) equipment = step.equipment;
+      return step;
+    }),
+  );
+  const plannedSteps = mergeSourceSteps(sourceLines, perLine);
+  if (plannedSteps.length > 20) blockingIssues.push('整理后仍超过 20 个步骤，需手动简化核对。');
   const estimated = plannedSteps.filter((s) => s.timingBasis === 'estimated').length;
   if (plannedSteps.some((step) => step.minutes > 180))
     blockingIssues.push(

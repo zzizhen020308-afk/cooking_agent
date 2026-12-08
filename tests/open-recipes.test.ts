@@ -84,8 +84,14 @@ test('source durations and estimated times remain distinct; soaking uses no burn
   assert.equal(recipe.plannedSteps[0].burner, false);
   assert.equal(recipe.plannedSteps[0].equipment, undefined);
   assert.equal(recipe.plannedSteps[1].timingBasis, 'estimated');
-  assert.equal(recipe.plannedSteps[8].minutes, 5);
-  assert.equal(recipe.plannedSteps[8].timingBasis, 'source');
+  // "中小火煮约 5 分钟" keeps its stated time as its own step; the trailing optional garnish adds none.
+  const simmer = recipe.plannedSteps.find((s) => s.detail.startsWith('中小火煮约 5 分钟'))!;
+  assert.equal(simmer.minutes, 5);
+  assert.equal(simmer.timingBasis, 'source');
+  assert.deepEqual(simmer.sources, [8, 9]);
+  // Lines 3-8 all happen in the same wok and become one step.
+  assert.deepEqual(recipe.plannedSteps[2].sources, [2, 3, 4, 5, 6, 7]);
+  assert.equal(recipe.plannedSteps.length, 4);
   assert.ok(recipe.plannedSteps.filter((s) => s.burner).every((s) => s.equipment === '炒锅'));
   const seconds = planOpenRecipeStep('小火炒 10 到 15 秒煸香', 0);
   assert.equal(seconds.minutes, 1);

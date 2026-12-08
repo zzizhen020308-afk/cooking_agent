@@ -5599,3 +5599,11 @@ em {
 .ask-ai:hover:not(:disabled) {
   background: #f6e3a8;
 }
+
+/* Imported steps merge several source lines; keep each on its own line. */
+.step-instruction,
+.simmer-instruction,
+.online-preview-steps p,
+.recipe-steps p {
+  white-space: pre-line;
+}

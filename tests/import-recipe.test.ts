@@ -63,8 +63,28 @@ test('unambiguous quantities convert units without guessing spoons, roots or vag
   assert.equal(parseIngredientQuantity('牛奶', '1升').amount, '1000');
   assert.equal(parseIngredientQuantity('牛奶', '50ml').unit, 'ml');
   assert.equal(parseIngredientQuantity('鸡蛋', '2个').unit, '个');
-  for (const text of ['适量', '2根', '1大勺', '1/0克', '少许', '100–200g', '0克'])
-    assert.equal(parseIngredientQuantity('食材', text).amount, '');
+  for (const text of ['适量', '2根', '两片', '3瓣', '1大勺', '1/0克', '少许', '0克', '0-0g'])
+    assert.equal(parseIngredientQuantity('食材', text).amount, '', text);
+  // Ranges use the upper bound and say so; whole items written in Chinese numerals are counted.
+  const range = parseIngredientQuantity('盐', '100–200g');
+  assert.equal(range.amount, '200');
+  assert.equal(range.fromRange, true);
+  assert.equal(parseIngredientQuantity('干辣椒', '5,6 个').amount, '6');
+  assert.deepEqual(
+    [parseIngredientQuantity('鸡腿', '两只'), parseIngredientQuantity('香菇', '5 朵')].map((i) => [
+      i.amount,
+      i.unit,
+    ]),
+    [
+      ['2', '个'],
+      ['5', '个'],
+    ],
+  );
+  assert.equal(parseIngredientQuantity('土豆', '一个(可选,可使汤汁更粘稠)').amount, '1');
+  // "* 份数" is per portion; "向上取整" rounds counted items up.
+  assert.equal(parseIngredientQuantity('西红柿', '1 个(约 180g) * 份数', 3).amount, '3');
+  assert.equal(parseIngredientQuantity('鸡蛋', '1.5 个 * 份数,向上取整', 1).amount, '2');
+  assert.equal(parseIngredientQuantity('食用油', '4ml * 鸡蛋/个').amount, '');
   assert.equal(parseIngredientLines('莴笋 300克\n盐：适量').length, 2);
 });
 test('reviewed recipe scales original portions and reuses exact known ingredient definitions', () => {

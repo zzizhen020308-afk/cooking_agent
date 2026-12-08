@@ -6,6 +6,7 @@ import {
   type DraftStep,
 } from './import-recipe.ts';
 import { normalizeHowToCookRecipeUrl } from './sources.ts';
+import { plannedStepsMatchSource, type PlannedSourceStep } from './step-merge.ts';
 
 export type SourceRecipeCandidate = {
   id: string;
@@ -22,7 +23,7 @@ export type SourceRecipeCandidate = {
   license?: 'Unlicense';
   snapshot?: string;
   baseServings?: number;
-  plannedSteps?: RecipeStep[];
+  plannedSteps?: PlannedSourceStep[];
   warnings?: string[];
   blockingIssues?: string[];
   notes?: string[];
@@ -62,9 +63,23 @@ export function sourceDraftFromCandidate(
     warnings = [
       ...(candidate.warnings || []).filter((w) => !/排程估计|原谱.*人数|未注明.*人数/.test(w)),
     ];
+  const sourceServings =
+    typeof candidate.baseServings === 'number' && candidate.baseServings >= 1
+      ? candidate.baseServings
+      : 2;
   const ingredients = candidate.ingredients.map((i) =>
-    parseIngredientQuantity(i.name, i.quantityText),
+    parseIngredientQuantity(i.name, i.quantityText, sourceServings),
   );
+  const optionalItems = ingredients
+    .filter((i) => i.amount && /可选/.test(i.originalQuantity || ''))
+    .map((i) => i.name);
+  if (optionalItems.length)
+    warnings.push(`${optionalItems.join('、')}在原文中标为可选，已计入清单；不需要可以删掉。`);
+  const ranged = ingredients.filter((i) => i.fromRange).map((i) => i.name);
+  if (ranged.length)
+    warnings.push(
+      `${ranged.join('、')}的原文用量是范围，已按上限计入清单；可在“修改用量与步骤”中调整。`,
+    );
   if (!ingredients.length) issues.push('没有取得完整用料，不能直接使用。');
   if (ingredients.length > 40) issues.push('食材超过当前支持的 40 项。');
   for (const item of ingredients)
@@ -74,13 +89,10 @@ export function sourceDraftFromCandidate(
       );
   const planned = candidate.plannedSteps || [];
   if (!permitted) issues.push('此来源需要手动整理和核对步骤，不能直接保留全文生成计划。');
-  if (!candidate.steps.length || candidate.steps.length > 20)
+  if (!candidate.steps.length || (permitted ? planned.length : candidate.steps.length) > 20)
     issues.push('缺少操作步骤，或步骤超过当前支持的 20 个。');
-  if (
-    permitted &&
-    (planned.length !== candidate.steps.length ||
-      planned.some((step, index) => step.detail !== candidate.steps[index]))
-  )
+  // Steps may merge several source lines, but together they must reproduce every line, in order.
+  if (permitted && !plannedStepsMatchSource(candidate.steps, planned))
     issues.push('原谱步骤与排程步骤内容或数量不一致，需要核对。');
   if (/烤箱|微波炉|空气炸锅|高压锅|电压力锅|压力锅|电饭煲/.test(candidate.steps.join(' ')))
     issues.push('当前排程暂不支持这份做法使用的特殊加热设备，请另选做法。');

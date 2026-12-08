@@ -14,6 +14,8 @@ export type DraftIngredient = {
   unit: Ingredient['unit'];
   category: Ingredient['category'];
   originalQuantity?: string;
+  /** The source gave a range; the upper bound was used. */
+  fromRange?: boolean;
 };
 export type DraftStep = {
   title: string;
@@ -73,20 +75,71 @@ function fingerprint(value: string) {
   }
   return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0');
 }
-export function parseIngredientQuantity(name: string, quantity: string): DraftIngredient {
-  const text = normalized(quantity),
-    n = '(?:\\d+(?:\\.\\d+)?|\\d+\\/\\d+)';
-  const match = text.match(new RegExp(`^(${n})\\s*(千克|公斤|kg|克|g|毫升|ml|升|L|斤|个)$`, 'i'));
+const CHINESE_DIGITS: Record<string, number> = {
+  半: 0.5,
+  一: 1,
+  二: 2,
+  两: 2,
+  三: 3,
+  四: 4,
+  五: 5,
+  六: 6,
+  七: 7,
+  八: 8,
+  九: 9,
+  十: 10,
+};
+/** Whole items bought by count. Roots, slices, cloves and spoons vary too much to count. */
+const COUNT_UNITS = ['个', '只', '颗', '朵', '枚'];
+/**
+ * Converts a written quantity when it is unambiguous. Also understands "两只", "约 180g",
+ * ranges such as "5,6 个" (the upper bound is used and flagged), and "1 个 * 份数" (per portion,
+ * multiplied by `servings`). Vague amounts ("适量", "1大勺", "2根") stay empty for the cook to fill.
+ */
+export function parseIngredientQuantity(
+  name: string,
+  quantity: string,
+  servings = 1,
+): DraftIngredient {
+  const original = normalized(quantity);
+  let text = original
+    .replace(/[（(][^）)]*[）)]/g, '')
+    .replace(/[～〜]/g, '~')
+    .trim();
+  const perServing = /[*×]\s*份数/.test(text),
+    roundUp = /向上取整/.test(text);
+  text = text
+    .replace(/\s*[*×]\s*份数/, '')
+    .replace(/[,，]?\s*向上取整/, '')
+    .replace(/^(?:约|大约|大概)\s*/, '')
+    .replace(/\s*左右$/, '')
+    .trim()
+    .replace(/^([半一二两三四五六七八九十])(?=\s*[^\d\s])/, (c) => String(CHINESE_DIGITS[c]));
+  const n = '(\\d+(?:\\.\\d+)?|\\d+\\/\\d+)';
+  const match = text.match(
+    new RegExp(
+      `^${n}(?:\\s*[-–~到至,，、]\\s*${n})?\\s*(千克|公斤|kg|克|g|毫升|ml|升|L|斤|${COUNT_UNITS.join('|')})$`,
+      'i',
+    ),
+  );
+  const toNumber = (v: string) =>
+    v.includes('/') ? Number(v.split('/')[0]) / Number(v.split('/')[1]) : Number(v);
   let amount = '',
-    unit: Ingredient['unit'] = 'g';
+    unit: Ingredient['unit'] = 'g',
+    fromRange = false;
   if (match) {
-    const value = match[1].includes('/')
-      ? Number(match[1].split('/')[0]) / Number(match[1].split('/')[1])
-      : Number(match[1]);
-    const u = match[2].toLowerCase();
-    unit = ['ml', '毫升', '升', 'l'].includes(u) ? 'ml' : u === '个' ? '个' : 'g';
+    const low = toNumber(match[1]),
+      high = match[2] ? toNumber(match[2]) : low;
+    const u = match[3].toLowerCase();
+    const counted = COUNT_UNITS.includes(u);
+    unit = ['ml', '毫升', '升', 'l'].includes(u) ? 'ml' : counted ? '个' : 'g';
     const scale = ['千克', '公斤', 'kg', '升', 'l'].includes(u) ? 1000 : u === '斤' ? 500 : 1;
-    if (Number.isFinite(value) && value > 0) amount = String(Number((value * scale).toFixed(4)));
+    let value = high * scale * (perServing ? servings : 1);
+    if (counted && roundUp) value = Math.ceil(value);
+    if (Number.isFinite(value) && value > 0 && high >= low && low >= 0) {
+      amount = String(Number(value.toFixed(4)));
+      fromRange = Boolean(match[2]) && high !== low;
+    }
   }
   const cleanName = normalized(name);
   const known = Object.values(INGREDIENTS).find((i) => i.name === cleanName);
@@ -95,7 +148,8 @@ export function parseIngredientQuantity(name: string, quantity: string): DraftIn
     amount,
     unit,
     category: known?.category || '生鲜',
-    originalQuantity: text,
+    originalQuantity: original,
+    ...(fromRange ? { fromRange: true } : {}),
   };
 }
 export function parseIngredientLines(raw: string): DraftIngredient[] {

@@ -44,7 +44,9 @@ assert.deepEqual(
   'The real recipe must be ready for the same one-click conversion as the page.',
 );
 const recipe = recipeFromDraft({ ...draft, confirmed: true });
-assert.equal(recipe.steps.length, candidate.steps.length);
+// Source lines that happen in the same pan are merged, so compare against the planned steps.
+assert.equal(recipe.steps.length, candidate.plannedSteps.length);
+assert.ok(recipe.steps.length <= candidate.steps.length);
 assert.equal(recipe.source.platform, 'HowToCook');
 assert.equal(recipe.source.snapshot, candidate.snapshot);
 const menus = [];
