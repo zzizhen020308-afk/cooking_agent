@@ -5576,3 +5576,26 @@ em {
     opacity: 0.45;
   }
 }
+
+/* Streaming AI answers and the "ask the AI" follow-up. */
+.help-answer.streaming > p:last-of-type::after {
+  content: '▍';
+  margin-left: 2px;
+  color: #c9862a;
+  animation: ai-wait 1s steps(2) infinite;
+}
+.ask-ai {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid #ecd9a8;
+  background: var(--yolk-soft);
+  color: #8a5a10;
+  font-size: 13px;
+}
+.ask-ai:hover:not(:disabled) {
+  background: #f6e3a8;
+}

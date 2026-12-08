@@ -13,6 +13,8 @@ export type AdviceRequest = {
   question: string;
   meal: AdviceMealContext;
   history: AdviceHistoryItem[];
+  /** The built-in rules already answered this question and the user asked the AI as well. */
+  followUp?: boolean;
 };
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + '…' : s);
@@ -80,7 +82,8 @@ const strList = (v: unknown, maxItems: number, maxLen: number): string[] | null 
 /** Validates an untrusted request body. Returns null when anything is missing, the wrong type or too large. */
 export function parseAdviceRequest(body: unknown): AdviceRequest | null {
   if (!body || typeof body !== 'object') return null;
-  const { question, meal, history } = body as Record<string, unknown>;
+  const { question, meal, history, followUp } = body as Record<string, unknown>;
+  if (followUp !== undefined && typeof followUp !== 'boolean') return null;
   if (typeof question !== 'string' || !question.trim() || question.length > MAX.question)
     return null;
   if (!meal || typeof meal !== 'object') return null;
@@ -135,6 +138,7 @@ export function parseAdviceRequest(body: unknown): AdviceRequest | null {
       progress: { done, running, next },
     },
     history: items,
+    ...(followUp ? { followUp: true } : {}),
   };
 }
 
@@ -166,7 +170,12 @@ export function buildMessages(req: AdviceRequest) {
       { role: 'user' as const, content: h.question },
       { role: 'assistant' as const, content: h.answer },
     ]),
-    { role: 'user' as const, content: req.question },
+    {
+      role: 'user' as const,
+      content: req.followUp
+        ? `${req.question}\n\n（掌勺的内置规则刚才已经回答过这个问题，见上一轮。请在此基础上补充更具体的做法或需要注意的地方，不必重复已经说过的内容；如果内置回答有不妥，直接指出。）`
+        : req.question,
+    },
   ];
 }
 

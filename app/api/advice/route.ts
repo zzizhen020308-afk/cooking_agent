@@ -1,9 +1,11 @@
 import { env } from 'cloudflare:workers';
 import { json, recipeApiInput } from '@/lib/kitchen/search-api';
-import { answerParagraphs, buildMessages, parseAdviceRequest } from '@/lib/advice/prompt';
+import { buildMessages, parseAdviceRequest } from '@/lib/advice/prompt';
+import { createSseParser, encodeEvent, type AdviceStreamEvent } from '@/lib/advice/stream';
 import { quotaMessage } from '@/lib/advice/limits';
 
 export const dynamic = 'force-dynamic';
+const MAX_ANSWER_CHARS = 4000;
 
 async function ipKey(request: Request) {
   const ip = request.headers.get('cf-connecting-ip') || 'local';
@@ -16,7 +18,10 @@ async function ipKey(request: Request) {
     .join('');
 }
 
-/** AI cooking advice for questions the built-in rules cannot answer. Rate-limited globally per IP and per day. */
+/**
+ * AI cooking advice, streamed as newline-delimited JSON events. Used when the built-in rules
+ * cannot answer, or when the user asks the AI after a rule answer. Rate-limited globally.
+ */
 export async function POST(request: Request) {
   const origin = request.headers.get('origin');
   if (origin && origin !== new URL(request.url).origin)
@@ -45,8 +50,9 @@ export async function POST(request: Request) {
       'Retry-After': String(quota.retryAfter),
     });
 
+  let upstream: Response;
   try {
-    const res = await fetch(
+    upstream = await fetch(
       `${env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com'}/chat/completions`,
       {
         method: 'POST',
@@ -59,21 +65,11 @@ export async function POST(request: Request) {
           messages: buildMessages(advice),
           max_tokens: 600,
           temperature: 0.3,
-          stream: false,
+          stream: true,
         }),
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(45_000),
       },
     );
-    if (!res.ok) {
-      console.error('deepseek error', res.status, (await res.text()).slice(0, 300));
-      return json({ message: 'AI 暂时没有回应，请稍后再试。', code: 'upstream' }, 502);
-    }
-    const data = (await res.json()) as { choices?: { message?: { content?: unknown } }[] };
-    const content = data.choices?.[0]?.message?.content;
-    const paragraphs = typeof content === 'string' ? answerParagraphs(content.slice(0, 4000)) : [];
-    if (!paragraphs.length)
-      return json({ message: 'AI 暂时没有回应，请稍后再试。', code: 'upstream' }, 502);
-    return json({ paragraphs, remainingToday: quota.remainingToday });
   } catch (e) {
     console.error('deepseek request failed', (e as Error).name);
     return json(
@@ -87,4 +83,54 @@ export async function POST(request: Request) {
       502,
     );
   }
+  if (!upstream.ok || !upstream.body) {
+    console.error('deepseek error', upstream.status, (await upstream.text()).slice(0, 300));
+    return json({ message: 'AI 暂时没有回应，请稍后再试。', code: 'upstream' }, 502);
+  }
+
+  // Re-emit the model's server-sent events as newline-delimited JSON the page can render as they arrive.
+  const upstreamBody = upstream.body;
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const encoder = new TextEncoder(),
+        decoder = new TextDecoder(),
+        parser = createSseParser(),
+        reader = upstreamBody.getReader(),
+        send = (e: AdviceStreamEvent) => controller.enqueue(encoder.encode(encodeEvent(e)));
+      let sent = 0,
+        done = false;
+      try {
+        while (!done) {
+          const { value, done: ended } = await reader.read();
+          if (ended) break;
+          const parsed = parser.push(decoder.decode(value, { stream: true }));
+          for (const text of parsed.deltas) {
+            const room = MAX_ANSWER_CHARS - sent;
+            if (room <= 0) break;
+            send({ type: 'delta', text: text.slice(0, room) });
+            sent += Math.min(text.length, room);
+          }
+          done = parsed.done || sent >= MAX_ANSWER_CHARS;
+        }
+        if (done || sent > 0) send({ type: 'done', remainingToday: quota.remainingToday });
+        else send({ type: 'error', message: 'AI 暂时没有回应，请稍后再试。' });
+      } catch (e) {
+        console.error('deepseek stream failed', (e as Error).name);
+        send({
+          type: 'error',
+          message: (e as Error).name === 'TimeoutError' ? 'AI 回答超时。' : 'AI 回答中断了。',
+        });
+      } finally {
+        reader.cancel().catch(() => {});
+        controller.close();
+      }
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      'content-type': 'application/x-ndjson; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+    },
+  });
 }

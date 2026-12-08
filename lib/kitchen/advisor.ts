@@ -50,6 +50,8 @@ export type ConversationEntry = {
   answer: AdviceAnswer;
   actionApplied?: boolean;
   actionResult?: string;
+  /** The user already asked the AI about this rule answer. */
+  aiAsked?: boolean;
 };
 export const planKey = (plan: Plan) =>
   JSON.stringify([

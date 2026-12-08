@@ -89,6 +89,8 @@ npm run format        # 改代码后格式化；npm run format:check 只检查
 - 发送内容：问题、本餐的菜名与做法、按人数换算的用量、步骤、当前进度与剩余计时，以及最近 3 轮问答（`lib/advice/prompt.ts`）。服务端重新校验结构和长度，请求体上限 16 KB，回答上限 600 tokens，超时 30 秒。
 - 限流（`lib/advice/limits.ts`）：每个 IP 每分钟 5 次、每天 30 次，全站每天 300 次，按北京时间零点重置。计数放在一个全局 Durable Object（`AdviceQuota`）里，所有 Worker 实例共享；IP 只以加盐哈希保存。超限返回 429，页面保留规则回答并说明原因。
 - 密钥：`DEEPSEEK_API_KEY` 只通过 Cloudflare Secret 设置（`npx wrangler secret put DEEPSEEK_API_KEY --name zhangshao`），不写进源码。未设置时接口返回 503，页面静默退回规则答疑。本地开发可写在不提交的 `.dev.vars` 里；`DEEPSEEK_BASE_URL`、`DEEPSEEK_MODEL` 可选，用于指向代理或模拟服务。
+- 回答以流式返回：服务端把 DeepSeek 的 SSE 转成逐行 JSON 事件（文字片段 / 结束 / 出错，`lib/advice/stream.ts`），页面边收边显示；中途断开时保留已收到的部分并注明中断。
+- 规则能回答的问题下面有“不够具体？问问 AI”按钮，会把规则刚才的回答一并发给模型，请它补充而不是重复。有意拒答的问题（过敏与变质、起火、未收录的菜等）不显示这个按钮；服务端未配置密钥时按钮自动隐藏。
 - AI 回答以黄色卡片显示并标注“AI 生成”，回答依据注明未经人工核对；模型同样看不到食物，不能判断熟度。
 
 ## 手机使用与到点提醒

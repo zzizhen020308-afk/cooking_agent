@@ -9,11 +9,21 @@ import {
   type AdviceContext,
   type ConversationEntry,
 } from '@/lib/kitchen/advisor';
-import { buildMealContext } from '@/lib/advice/prompt';
+import { answerParagraphs, buildMealContext } from '@/lib/advice/prompt';
+import { createEventReader } from '@/lib/advice/stream';
 const AI_SOURCE = {
   label: 'DeepSeek 模型生成',
   note: '根据这一餐的菜单、用量和进度生成，未经人工核对，仅供参考。AI 看不到食物，不能判断熟度或食品安全。',
 };
+/** Deliberate refusals and input errors: the AI should not second-guess these. */
+const NO_AI_TOPICS = [
+  'urgent',
+  'out-of-scope',
+  'purchase-scope',
+  'unknown-dish',
+  'menu-scope',
+  'input',
+];
 const questionsFor = (context: AdviceContext) => [
   '现在先做什么？',
   `${context.plan.recipes[0].name}怎么做？`,
@@ -47,7 +57,8 @@ export function CookingHelp({
   context: AdviceContext;
   onAction: (answer: AdviceAnswer) => string;
 }) {
-  const [pending, setPending] = useState<Record<string, true>>({}),
+  const [pending, setPending] = useState<Record<string, 'waiting' | 'streaming'>>({}),
+    [aiOff, setAiOff] = useState(false),
     [scope, setScope] = useState(''),
     [question, setQuestion] = useState(''),
     [entries, setEntries] = useState<ConversationEntry[]>([]),
@@ -96,24 +107,68 @@ export function CookingHelp({
     setEntries((es) => [...es, { id, question: q, answer }].slice(-20));
     setQuestion('');
     setInputError('');
-    if (answer.topic === 'unsupported') askAI(id, q, answer);
+    if (answer.topic === 'unsupported') askAI(q, answer, 'fallback', id);
   }
-  /** The built-in rules could not answer: ask the AI endpoint, keeping the rule answer if it is off, rate-limited or fails. */
-  async function askAI(id: string, q: string, fallback: AdviceAnswer) {
-    const note = (message: string) =>
-      setEntries((es) =>
-        es.map((e) =>
-          e.id === id
-            ? { ...e, answer: { ...e.answer, paragraphs: [...e.answer.paragraphs, message] } }
-            : e,
-        ),
-      );
-    setPending((p) => ({ ...p, [id]: true }));
-    try {
-      const history = entries.slice(-3).map((e) => ({
+  /**
+   * Asks the AI endpoint and streams the answer in as it is written.
+   * 'fallback': the rules could not answer; the AI answer replaces the rule answer, which stays if the AI fails.
+   * 'follow-up': the user asked the AI after a rule answer; the AI answer becomes a new exchange.
+   */
+  async function askAI(
+    q: string,
+    rule: AdviceAnswer,
+    mode: 'fallback' | 'follow-up',
+    sourceId: string,
+  ) {
+    const id = mode === 'fallback' ? sourceId : `${Date.now()}-${++seq.current}`;
+    const aiAnswer = (paragraphs: string[]): AdviceAnswer => ({
+      ...rule,
+      id,
+      topic: 'ai',
+      kind: 'answer',
+      title: 'AI 的建议',
+      context: `AI 生成 · ${rule.context}`,
+      paragraphs,
+      sources: [AI_SOURCE],
+      action: undefined,
+      actionLabel: undefined,
+      choices: undefined,
+    });
+    const update = (fn: (e: ConversationEntry) => ConversationEntry) =>
+      setEntries((es) => es.map((e) => (e.id === id ? fn(e) : e)));
+    const fail = (message: string, partial: string) => {
+      if (partial)
+        update((e) => ({
+          ...e,
+          answer: aiAnswer([...answerParagraphs(partial), `（${message}）`]),
+        }));
+      else if (mode === 'fallback')
+        update((e) => ({ ...e, answer: { ...rule, paragraphs: [...rule.paragraphs, message] } }));
+      else
+        update((e) => ({
+          ...e,
+          answer: { ...aiAnswer([message]), kind: 'unsupported', title: 'AI 暂时没法回答' },
+        }));
+    };
+    const upTo =
+      mode === 'fallback' ? entries.length : entries.findIndex((e) => e.id === sourceId) + 1;
+    const history = entries
+      .slice(0, upTo)
+      .slice(-3)
+      .map((e) => ({
         question: e.question.slice(0, 240),
         answer: [e.answer.title, ...e.answer.paragraphs].join('\n').slice(0, 600),
       }));
+    if (mode === 'follow-up')
+      setEntries((es) =>
+        [
+          ...es.map((e) => (e.id === sourceId ? { ...e, aiAsked: true } : e)),
+          { id, question: q, answer: aiAnswer([]) },
+        ].slice(-20),
+      );
+    setPending((p) => ({ ...p, [id]: 'waiting' }));
+    let text = '';
+    try {
       const res = await fetch('/api/advice', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -121,36 +176,47 @@ export function CookingHelp({
           question: q,
           meal: buildMealContext(context.plan, context.progress, context.now),
           history,
+          ...(mode === 'follow-up' ? { followUp: true } : {}),
         }),
       });
-      const data = (await res.json().catch(() => ({}))) as {
-        paragraphs?: unknown;
-        message?: unknown;
-        code?: unknown;
-      };
-      if (
-        res.ok &&
-        Array.isArray(data.paragraphs) &&
-        data.paragraphs.every((x) => typeof x === 'string')
-      ) {
-        const ai: AdviceAnswer = {
-          ...fallback,
-          id,
-          topic: 'ai',
-          kind: 'answer',
-          title: 'AI 的建议',
-          context: `AI 生成 · ${fallback.context}`,
-          paragraphs: data.paragraphs as string[],
-          sources: [AI_SOURCE],
-          action: undefined,
-          actionLabel: undefined,
-          choices: undefined,
-        };
-        setEntries((es) => es.map((e) => (e.id === id ? { ...e, answer: ai } : e)));
-      } else if (data.code !== 'not-configured' && typeof data.message === 'string')
-        note(data.message);
+      if (!res.ok || !res.body || !res.headers.get('content-type')?.includes('ndjson')) {
+        const data = (await res.json().catch(() => ({}))) as { message?: unknown; code?: unknown };
+        if (data.code === 'not-configured') {
+          setAiOff(true);
+          if (mode === 'follow-up')
+            setEntries((es) =>
+              es
+                .filter((e) => e.id !== id)
+                .map((e) => (e.id === sourceId ? { ...e, aiAsked: false } : e)),
+            );
+          return;
+        }
+        fail(typeof data.message === 'string' ? data.message : 'AI 暂时没有回应，请稍后再试。', '');
+        return;
+      }
+      const reader = res.body.getReader(),
+        decoder = new TextDecoder(),
+        read = createEventReader();
+      let finished = false;
+      while (!finished) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        for (const event of read(decoder.decode(value, { stream: true }))) {
+          if (event.type === 'delta') {
+            text += event.text;
+            const paragraphs = answerParagraphs(text);
+            setPending((p) => ({ ...p, [id]: 'streaming' }));
+            update((e) => ({ ...e, answer: aiAnswer(paragraphs) }));
+          } else if (event.type === 'done') finished = true;
+          else {
+            fail(event.message, text);
+            return;
+          }
+        }
+      }
+      if (!finished) fail('回答中断了', text);
     } catch {
-      note('网络不可用，AI 答疑暂时无法使用。');
+      fail(text ? '回答中断了' : '网络不可用，AI 答疑暂时无法使用。', text);
     } finally {
       setPending((p) => {
         const next = { ...p };
@@ -159,6 +225,13 @@ export function CookingHelp({
       });
     }
   }
+  const busy = Object.keys(pending).length > 0;
+  const canAskAI = (entry: ConversationEntry) =>
+    !aiOff &&
+    !entry.aiAsked &&
+    entry.answer.kind === 'answer' &&
+    entry.answer.topic !== 'ai' &&
+    !NO_AI_TOPICS.includes(entry.answer.topic);
   function apply(entry: ConversationEntry) {
     try {
       const result = onAction(entry.answer);
@@ -225,13 +298,17 @@ export function CookingHelp({
                 <span>你</span>
                 <p>{entry.question}</p>
               </div>
-              {pending[entry.id] ? (
+              {pending[entry.id] === 'waiting' ? (
                 <div className="help-answer pending" role="status">
-                  <p>规则里没有现成答案，正在请 AI 想想…</p>
+                  <p>
+                    {entry.answer.topic === 'ai'
+                      ? '正在请 AI 想想…'
+                      : '规则里没有现成答案，正在请 AI 想想…'}
+                  </p>
                 </div>
               ) : (
                 <div
-                  className={`help-answer ${entry.answer.kind} ${entry.answer.topic === 'ai' ? 'ai' : ''}`}
+                  className={`help-answer ${entry.answer.kind} ${entry.answer.topic === 'ai' ? 'ai' : ''} ${pending[entry.id] === 'streaming' ? 'streaming' : ''}`}
                 >
                   <div className="answer-context">{entry.answer.context}</div>
                   <h3>{entry.answer.title}</h3>
@@ -266,6 +343,16 @@ export function CookingHelp({
                         <p>计划已调整，这条操作建议已失效；请重新询问。</p>
                       )}
                     </div>
+                  )}
+                  {canAskAI(entry) && (
+                    <button
+                      className="ask-ai"
+                      disabled={busy}
+                      onClick={() => askAI(entry.question, entry.answer, 'follow-up', entry.id)}
+                    >
+                      <Sparkles size={13} />
+                      不够具体？问问 AI
+                    </button>
                   )}
                   <details className="answer-evidence">
                     <summary>
@@ -328,8 +415,8 @@ export function CookingHelp({
         </p>
       )}
       <p className="help-boundary">
-        常见问题由内置规则在本机回答，覆盖 {DISHES.length}{' '}
-        道菜；规则答不了的，会把问题和这一餐的菜单、用量、进度发给 DeepSeek
+        常见问题由内置规则在本机回答，覆盖 {DISHES.length} 道菜；规则答不了、或你点“问问
+        AI”时，会把问题和这一餐的菜单、用量、进度发给 DeepSeek
         生成建议，每天次数有限。两者都看不到食物，不能判断熟度。
       </p>
     </section>

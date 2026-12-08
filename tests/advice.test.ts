@@ -112,3 +112,39 @@ test('markdown in model output is stripped into plain paragraphs', () => {
     '- 收汁时多煮 3 分钟',
   ]);
 });
+
+test('the DeepSeek SSE parser handles split chunks, keep-alives and the end marker', async () => {
+  const { createSseParser } = await import('../lib/advice/stream.ts');
+  const p = createSseParser();
+  const a = p.push('data: {"choices":[{"delta":{"content":"冰糖"}}]}\n\nda');
+  assert.deepEqual(a, { deltas: ['冰糖'], done: false });
+  const b = p.push('ta: {"choices":[{"delta":{"content":"可以"}}]}\n: keep-alive\n\n');
+  assert.deepEqual(b, { deltas: ['可以'], done: false });
+  const c = p.push('data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+  assert.deepEqual(c, { deltas: [], done: true });
+});
+
+test('the browser event reader rebuilds events split across chunks', async () => {
+  const { createEventReader, encodeEvent } = await import('../lib/advice/stream.ts');
+  const read = createEventReader();
+  const wire =
+    encodeEvent({ type: 'delta', text: '先' }) +
+    encodeEvent({ type: 'delta', text: '小火' }) +
+    encodeEvent({ type: 'done', remainingToday: 12 });
+  const events = [read(wire.slice(0, 10)), read(wire.slice(10, 40)), read(wire.slice(40))].flat();
+  assert.deepEqual(events, [
+    { type: 'delta', text: '先' },
+    { type: 'delta', text: '小火' },
+    { type: 'done', remainingToday: 12 },
+  ]);
+});
+
+test('follow-up requests tell the model the rules already answered', () => {
+  const meal = buildMealContext(plan, {}, 0);
+  assert.equal(parseAdviceRequest({ question: 'ok', meal, followUp: 'yes' }), null);
+  const follow = parseAdviceRequest({ question: '还能怎么做？', meal, followUp: true })!;
+  assert.equal(follow.followUp, true);
+  assert.match(buildMessages(follow).at(-1)!.content, /内置规则刚才已经回答过/);
+  const plain = parseAdviceRequest({ question: '还能怎么做？', meal })!;
+  assert.equal(buildMessages(plain).at(-1)!.content, '还能怎么做？');
+});
