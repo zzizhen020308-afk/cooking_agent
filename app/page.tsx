@@ -39,6 +39,7 @@ import {
   type Recipe,
 } from '@/lib/kitchen/catalog';
 import {
+  scaledIngredientAmount,
   availableTasks,
   changeBurners,
   createPlan,
@@ -302,7 +303,8 @@ export default function Kitchen() {
     ...recipes,
     ...(modal?.type === 'recipe' ? [modal.recipe] : []),
   ]);
-  const fmtAmount = (n: number, id: string) => `${Math.ceil(n)}${INGREDIENTS[id]?.unit || ''}`;
+  const fmtAmount = (n: number, id: string) =>
+    `${scaledIngredientAmount(n, 2, INGREDIENTS[id]?.unit || 'g')}${INGREDIENTS[id]?.unit || ''}`;
   const mealLibrary = () => [
     ...imports.filter((r) => !recipes.some((s) => s.dishId === r.dishId)),
     ...recipes,
@@ -1273,10 +1275,9 @@ export default function Kitchen() {
                         </div>
                         <h2>{active.title}</h2>
                         <p className="step-instruction">{active.detail}</p>
-                        {recipes.find((r) => r.id === active.recipeId)?.source.license ===
-                          'Unlicense' && (
+                        {Boolean(recipes.find((r) => r.id === active.recipeId)?.source.license) && (
                           <p className="source-step-note">
-                            本步保留原谱文字；本餐 {plan.input.servings}{' '}
+                            本步使用原谱文字或已标注的中文译本；本餐 {plan.input.servings}{' '}
                             人，食材数量请以本餐备菜清单为准。时间区分原谱时间和排程估计，到点仍需检查实际状态。
                           </p>
                         )}
@@ -1752,13 +1753,13 @@ export default function Kitchen() {
             <div className="source-scope">
               <h3>内置答疑能做什么</h3>
               <p>
-                读取本餐的份量、步骤、灶台与计时，回答列明的常见问题。涉及改灶台、延长计时或补齐食材时，点击建议按钮才会调整。未覆盖的问题会明确提示。
+                读取本餐的份量、步骤、灶台与计时，回答常见问题。开启 AI
+                答疑后，还可以追问做法细节。改灶台、延长计时或补齐食材时，点击建议按钮才会调整。
               </p>
               <p>
-                参考链接为公开网页，核对日期见各条目。HowToCook 参考资料采用
-                Unlicense，其中本轮条目链接固定到核对版本。下厨房条目保留作者和原页链接，仅核对食材与技法事实；页面配方与计时独立整理，不转载图片或原文。未收录的菜优先联网检索
-                HowToCook
-                完整菜谱，也可选择下厨房。读取失败会明确显示；未知用量需补齐，估计时长会标注。
+                未收录的菜会从 HowToCook、中文维基教科书和已核对的英文菜谱中文译本中查找。HowToCook
+                采用 Unlicense，维基教科书的原谱与译本采用 CC BY-SA
+                4.0。也可单独搜索下厨房，保留作者和原页链接，手动整理做法。用量不明时需要补齐，估计时长会标注。
               </p>
               <a
                 href="https://github.com/Anduin2017/HowToCook/blob/master/LICENSE"

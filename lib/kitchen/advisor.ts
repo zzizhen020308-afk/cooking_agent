@@ -2,6 +2,8 @@ import { ingredientsFor, DISHES, type Recipe } from './catalog.ts';
 import {
   availableTasks,
   remainingSeconds,
+  requirementsFor,
+  scaledIngredientAmount,
   type Plan,
   type TaskProgress,
   type Task,
@@ -153,7 +155,8 @@ export function answerCookingQuestion(question: string, ctx: AdviceContext): Adv
     };
   const recipes = selectedRecipes(ctx.plan),
     ingredients = ingredientsFor(recipes),
-    amount = (n: number, id: string) => `${Math.ceil(n)}${ingredients[id].unit}`,
+    amount = (n: number, id: string) =>
+      `${scaledIngredientAmount(n, 2, ingredients[id].unit)}${ingredients[id].unit}`,
     running = ctx.plan.tasks.filter((t) => ctx.progress[t.id]?.status === 'running');
   if (/付款|支付|下单|代购|帮我买|执行.{0,8}购买|转账/.test(q))
     return {
@@ -615,16 +618,12 @@ export function answerCookingQuestion(question: string, ctx: AdviceContext): Adv
         ['请按当前菜谱用料核对，无需额外添加。'],
         scoped,
       );
-    const total = list.reduce(
-      (sum, r) =>
-        sum +
-        Math.ceil(
-          ((r.ingredients.find((i) => i.id === mentioned.id)?.amount || 0) *
-            ctx.plan.input.servings) /
-            2,
-        ),
-      0,
-    );
+    const total =
+      requirementsFor(
+        list.map((r) => r.id),
+        ctx.plan.input.servings,
+        list,
+      ).find((i) => i.id === mentioned.id)?.amount || 0;
     return answerBase(
       ctx,
       q,

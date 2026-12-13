@@ -15,6 +15,7 @@ export function SourceNote({ recipe }: { recipe: Recipe & { source?: RecipeSourc
         <small>
           配方版本 {recipe.revision} · 核对 {source.checkedAt}
           {source.snapshot ? ` · 原文 ${source.snapshot.slice(0, 7)}` : ''}
+          {source.sourceRevision ? ` · 原文修订 ${source.sourceRevision}` : ''}
           {source.license ? ` · ${source.license}` : ''}
           {source.retrievedAt ? ` · 获取 ${source.retrievedAt.slice(0, 10)}` : ''}
         </small>

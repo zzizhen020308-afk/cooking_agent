@@ -1,7 +1,6 @@
 import {
   DISHES,
   RECIPES,
-  INGREDIENTS,
   referencePacks,
   equipmentFor,
   stepDetailFor,
@@ -15,7 +14,7 @@ import {
   validateRecipeSnapshots,
   type PlannedRecipe,
 } from './snapshots.ts';
-import type { Recipe, RecipeStep, Requirement, ReferencePack } from './catalog.ts';
+import type { Ingredient, Recipe, RecipeStep, Requirement, ReferencePack } from './catalog.ts';
 export const money = (fen: number) => (fen / 100).toFixed(2);
 export type MealInput = {
   request: string;
@@ -147,24 +146,42 @@ export function parseRequest(raw: string, extraRecipes: Recipe[] = []): string[]
   const parsed = parseMealRequest(raw, extraRecipes);
   if (parsed.unknown.length)
     throw new PlanError(
-      `暂未收录“${parsed.unknown.join('、').slice(0, 80)}”。可搜索下厨房，核对做法后加入本餐。`,
+      `暂未收录“${parsed.unknown.join('、').slice(0, 80)}”。可在线搜索菜谱，核对做法后加入本餐。`,
     );
   if (!parsed.dishIds.length) throw new PlanError('先告诉我想做哪道菜，例如：红烧肉、番茄炒蛋。');
   return parsed.dishIds;
+}
+/** Recipes use a two-person baseline. Measured units retain decimals; whole items are prepared in full. */
+export function scaledIngredientAmount(
+  amount: number,
+  servings: number,
+  unit: Ingredient['unit'],
+): number {
+  const scaled = (amount * servings) / 2;
+  return unit === '个' ? Math.ceil(scaled) : Number(scaled.toFixed(4));
 }
 export function requirementsFor(
   ids: string[],
   servings: number,
   recipes: Recipe[] = RECIPES,
 ): Requirement[] {
-  const sums = new Map<string, number>();
+  const sums = new Map<string, number>(),
+    definitions = ingredientsFor(recipes);
   for (const id of ids) {
     const r = recipes.find((x) => x.id === id);
     if (!r) throw new PlanError('这道做法暂未收录。');
-    for (const x of r.ingredients)
-      sums.set(x.id, (sums.get(x.id) || 0) + Math.ceil((x.amount * servings) / 2));
+    for (const x of r.ingredients) {
+      const scaled = (x.amount * servings) / 2;
+      sums.set(
+        x.id,
+        (sums.get(x.id) || 0) + (definitions[x.id]?.unit === '个' ? Math.ceil(scaled) : scaled),
+      );
+    }
   }
-  return [...sums].map(([id, n]) => ({ id, amount: Math.ceil(n) }));
+  return [...sums].map(([id, n]) => ({
+    id,
+    amount: scaledIngredientAmount(n, 2, definitions[id]?.unit || 'g'),
+  }));
 }
 export function choosePacks(required: number, packs: ReferencePack[]): ShoppingLine | null {
   if (!Number.isFinite(required) || required <= 0 || !packs.length) return null;
@@ -543,7 +560,7 @@ export function shoppingText(plan: Plan) {
     '本餐所选做法与来源：',
     ...plan.recipes.map((r) => {
       const s = r.source;
-      return `${recipeLabel(r)}：${s.label}${s.author ? ' · 作者 ' + s.author : ''}；核对 ${s.checkedAt}${s.references.map((e) => '\n' + e.url).join('')}`;
+      return `${recipeLabel(r)}：${s.label}${s.author ? ' · 作者 ' + s.author : ''}${s.sourceTitle ? ' · 原题 ' + s.sourceTitle : ''}${s.license ? ' · ' + s.license : ''}${s.sourceRevision ? ' · 来源修订 ' + s.sourceRevision : ''}；核对 ${s.checkedAt}${s.translation ? '\n中文翻译说明：' + s.translation : ''}${s.license === 'CC BY-SA 4.0' ? '\n来源与整理的菜谱正文采用相同方式共享许可，份量换算、翻译和排程标注属于改编。' : ''}${s.references.map((e) => '\n' + e.label + '：' + e.url).join('')}`;
     }),
   ].join('\n');
 }

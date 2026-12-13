@@ -91,6 +91,18 @@ test('complete licensed source becomes a ready draft with facts and explicit est
   assert.deepEqual(restored.tasks, plan.tasks);
   assert.equal(restored.recipes[0].source.references[0].url, c.url);
 });
+test('per-serving quantities are recorded as edits only when the cook changes them', () => {
+  const c = candidate();
+  c.ingredients[0].quantityText = '40 公克 * 份数';
+  const { draft, issues } = sourceDraftFromCandidate(c);
+  assert.deepEqual(issues, []);
+  assert.equal(draft.ingredients[0].amount, '80');
+  const unchanged = recipeFromDraft({ ...draft, confirmed: true });
+  assert.doesNotMatch(unchanged.source.note, /用户本次补齐或调整用量/);
+  draft.ingredients[0].amount = '90';
+  const edited = recipeFromDraft({ ...draft, confirmed: true });
+  assert.match(edited.source.note, /本次核对为 90g/);
+});
 test('missing portions use an explicit assumption and do not claim an upstream fact', () => {
   const c = candidate();
   delete c.baseServings;

@@ -2,18 +2,27 @@ import { searchXiachufang } from '@/lib/kitchen/online-search';
 import { recipeSearchKey } from '@/lib/kitchen/search-context';
 import { recipeApiGate, recipeApiInput, json } from '@/lib/kitchen/search-api';
 import { searchOpenRecipes } from '@/lib/kitchen/open-recipes';
+import { searchWikibooksRecipes } from '@/lib/kitchen/wikibooks-recipes';
+import { searchEnglishRecipes } from '@/lib/kitchen/english-recipes';
+import { searchCompleteRecipes } from '@/lib/kitchen/recipe-search';
 
 export const dynamic = 'force-dynamic';
-const cache = new Map<
-  string,
-  { until: number; result: Awaited<ReturnType<typeof searchXiachufang>> }
->();
+type Result =
+  | Awaited<ReturnType<typeof searchXiachufang>>
+  | Awaited<ReturnType<typeof searchOpenRecipes>>
+  | Awaited<ReturnType<typeof searchCompleteRecipes>>
+  | Awaited<ReturnType<typeof searchWikibooksRecipes>>
+  | ReturnType<typeof searchEnglishRecipes>;
+const cache = new Map<string, { until: number; result: Result }>();
 export async function POST(request: Request) {
   const denied = recipeApiGate(request);
   if (denied) return denied;
   try {
-    const { query, source = 'HowToCook' } = await recipeApiInput(request);
-    if (!['HowToCook', 'xiachufang'].includes(String(source)))
+    const { query, source = 'all' } = await recipeApiInput(request);
+    if (
+      typeof source !== 'string' ||
+      !['all', 'HowToCook', 'wikibooks', 'english', 'xiachufang'].includes(source)
+    )
       return json({ message: '请选择支持的菜谱来源。' }, 400);
     if (
       typeof query !== 'string' ||
@@ -32,9 +41,15 @@ export async function POST(request: Request) {
         message: previous.result.message + '（十分钟内检索缓存）',
       });
     const result =
-      source === 'HowToCook'
-        ? await searchOpenRecipes(q)
-        : await searchXiachufang(q, { apiKey: key });
+      source === 'all'
+        ? await searchCompleteRecipes(q)
+        : source === 'HowToCook'
+          ? await searchOpenRecipes(q)
+          : source === 'wikibooks'
+            ? await searchWikibooksRecipes(q)
+            : source === 'english'
+              ? searchEnglishRecipes(q)
+              : await searchXiachufang(q, { apiKey: key });
     if (result.status === 'ok') {
       if (cache.size >= 100) cache.delete(cache.keys().next().value!);
       cache.set(cacheKey, { until: Date.now() + 600000, result });

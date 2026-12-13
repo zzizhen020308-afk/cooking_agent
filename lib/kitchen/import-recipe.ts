@@ -6,7 +6,14 @@ import {
   type RecipeStep,
 } from './catalog.ts';
 import type { PlannedRecipe } from './snapshots.ts';
-import { normalizeHowToCookRecipeUrl, howToCookSourceIdentity } from './sources.ts';
+import {
+  normalizeHowToCookRecipeUrl,
+  howToCookSourceIdentity,
+  normalizeWikibooksRecipeUrl,
+  wikibooksSourceIdentity,
+  wikibooksHistoryUrl,
+  WIKIBOOKS_RECIPE_LICENSE_URL,
+} from './sources.ts';
 
 export type DraftIngredient = {
   name: string;
@@ -41,6 +48,8 @@ export type DraftRecipe = {
   servingsBasis?: 'source' | 'assumed' | 'user';
   requestedAlias?: string;
   matchNote?: string;
+  sourceLanguage?: 'zh' | 'en';
+  translation?: string;
 };
 
 export function xiachufangRecipeUrl(raw: string): string | null {
@@ -61,7 +70,9 @@ export function xiachufangRecipeUrl(raw: string): string | null {
   }
 }
 export function recipeSourceUrl(raw: string): string | null {
-  return normalizeHowToCookRecipeUrl(raw) || xiachufangRecipeUrl(raw);
+  return (
+    normalizeHowToCookRecipeUrl(raw) || normalizeWikibooksRecipeUrl(raw) || xiachufangRecipeUrl(raw)
+  );
 }
 const normalized = (value: string) => value.normalize('NFKC').trim();
 /** Stable IDs are scoped by exact normalized ingredient name AND unit. Never guess aliases. */
@@ -118,7 +129,7 @@ export function parseIngredientQuantity(
   const n = '(\\d+(?:\\.\\d+)?|\\d+\\/\\d+)';
   const match = text.match(
     new RegExp(
-      `^${n}(?:\\s*[-–~到至,，、]\\s*${n})?\\s*(千克|公斤|kg|克|g|毫升|ml|升|L|斤|${COUNT_UNITS.join('|')})$`,
+      `^${n}(?:\\s*[-–~到至,，、]\\s*${n})?\\s*(千克|公斤|kg|公克|克|g|毫升|ml|升|L|斤|${COUNT_UNITS.join('|')})$`,
       'i',
     ),
   );
@@ -162,7 +173,7 @@ export function parseIngredientLines(raw: string): DraftIngredient[] {
       const separated = line.match(/^(.+?)(?:\s*[:：]\s*|\s+)([^:：]+)$/);
       if (separated) return parseIngredientQuantity(separated[1], separated[2]);
       const joined = line.match(
-        /^(.+?)(\d+(?:\.\d+)?\s*(?:千克|公斤|kg|克|g|毫升|ml|升|L|斤|个))$/i,
+        /^(.+?)(\d+(?:\.\d+)?\s*(?:千克|公斤|kg|公克|克|g|毫升|ml|升|L|斤|个))$/i,
       );
       return joined
         ? parseIngredientQuantity(joined[1], joined[2])
@@ -177,10 +188,11 @@ function required(value: string, label: string, max: number) {
 export function recipeFromDraft(draft: DraftRecipe, now = new Date()): PlannedRecipe {
   if (!draft.confirmed) throw new Error('请先核对原菜谱、用量、步骤与时间，再确认导入。');
   const hoc = howToCookSourceIdentity(draft.url),
+    wiki = wikibooksSourceIdentity(draft.url),
     url = recipeSourceUrl(draft.url);
   if (!url)
     throw new Error(
-      '请填写已支持来源的原菜谱 HTTPS 链接：下厨房原页，或 HowToCook 固定版本的 Markdown 菜谱。',
+      '请填写已支持来源的原菜谱 HTTPS 链接：下厨房原页、HowToCook 固定版本，或维基教科书固定修订。',
     );
   if (draft.sourceMode !== undefined && !['source', 'manual'].includes(draft.sourceMode))
     throw new Error('菜谱整理方式有误。');
@@ -189,10 +201,20 @@ export function recipeFromDraft(draft: DraftRecipe, now = new Date()): PlannedRe
     !['source', 'assumed', 'user'].includes(draft.servingsBasis)
   )
     throw new Error('菜谱人数依据有误。');
-  if (draft.sourceMode === 'source' && !hoc)
-    throw new Error('当前只有许可明确的 HowToCook 原文可自动保留完整步骤。');
+  if (draft.sourceMode === 'source' && !hoc && !wiki)
+    throw new Error('只有已支持且许可明确的来源可自动保留完整步骤。');
+  if (draft.sourceLanguage !== undefined && !['zh', 'en'].includes(draft.sourceLanguage))
+    throw new Error('菜谱原文语言有误。');
+  if (wiki && draft.sourceLanguage !== undefined && draft.sourceLanguage !== wiki.language)
+    throw new Error('菜谱原文语言与来源地址不一致。');
+  const sourceLanguage = wiki?.language || draft.sourceLanguage,
+    translation = draft.translation ? required(draft.translation, '中文翻译说明', 1000) : undefined;
+  if (sourceLanguage === 'en' && !translation)
+    throw new Error('英文菜谱需要保留已核对的中文翻译说明。');
   const title = required(draft.title, '菜名', 60),
-    author = normalized(draft.author) || (hoc ? 'HowToCook contributors' : '');
+    author = wiki
+      ? '维基教科书贡献者'
+      : normalized(draft.author) || (hoc ? 'HowToCook contributors' : '');
   if (author.length > 200) throw new Error('作者名称过长。');
   const servings = Number(draft.baseServings);
   if (!Number.isInteger(servings) || servings < 1 || servings > 12)
@@ -258,13 +280,27 @@ export function recipeFromDraft(draft: DraftRecipe, now = new Date()): PlannedRe
       ...(cold ? { burner: false } : {}),
     };
   });
-  const sourceTitle = required(draft.sourceTitle || title, '原菜谱标题', 200);
+  const quantityChanges = draft.ingredients.flatMap((line) => {
+    if (!line.originalQuantity) return [];
+    const source = parseIngredientQuantity(line.name, line.originalQuantity, servings);
+    return source.amount &&
+      Number(source.amount) === Number(line.amount) &&
+      source.unit === line.unit
+      ? []
+      : [
+          `${line.name}：原文“${line.originalQuantity.slice(0, 50)}”，本次核对为 ${line.amount}${line.unit}`,
+        ];
+  });
+  const quantityReviewNote = quantityChanges.length
+    ? `用户本次补齐或调整用量（不是原文新增事实）：${quantityChanges.slice(0, 12).join('；')}${quantityChanges.length > 12 ? `；另有 ${quantityChanges.length - 12} 项已核对调整` : ''}。`
+    : '';
+  const sourceTitle = wiki?.title || required(draft.sourceTitle || title, '原菜谱标题', 200);
   const requestedAlias = draft.requestedAlias
       ? required(draft.requestedAlias, '所搜菜名', 60)
       : undefined,
     matchNote = draft.matchNote ? required(draft.matchNote, '匹配差异', 300) : undefined;
   const aliases = [...new Set([title, ...(requestedAlias ? [requestedAlias] : [])])];
-  const id = hoc?.id || 'online-' + url.split('/')[4],
+  const id = hoc?.id || wiki?.id || 'online-' + url.split('/')[4],
     revision =
       'user-' +
       fingerprint(
@@ -282,11 +318,14 @@ export function recipeFromDraft(draft: DraftRecipe, now = new Date()): PlannedRe
           url,
           sourceMode: draft.sourceMode,
           servingsBasis: draft.servingsBasis,
+          sourceLanguage,
+          translation,
+          quantityReviewNote,
         }),
       );
   const retrieved =
     draft.retrievedAt && Number.isFinite(Date.parse(draft.retrievedAt)) ? draft.retrievedAt : null;
-  const platform = hoc ? 'HowToCook' : '下厨房',
+  const platform = hoc ? 'HowToCook' : wiki ? '维基教科书' : '下厨房',
     sourceMode = draft.sourceMode === 'source',
     estimated = steps.filter((s) => s.timingBasis === 'estimated').length;
   const servingsNote =
@@ -296,7 +335,7 @@ export function recipeFromDraft(draft: DraftRecipe, now = new Date()): PlannedRe
         ? `用户将所列用量的换算基准调整为 ${servings} 人份，并非原谱声明`
         : `原谱按 ${servings} 人份录入`;
   const timingNote = sourceMode
-    ? `保留许可允许使用的原文操作；${estimated ? `${estimated} 步的分钟数为掌勺排程估计，原谱未明确其耗时` : '步骤时间采用已读取的原文时间依据'}，实际火候和熟度仍需现场检查`
+    ? `${sourceLanguage === 'en' ? '保留按许可使用并已核对的中文译本操作' : '保留许可允许使用的原文操作'}；${estimated ? `${estimated} 步的分钟数为掌勺排程估计，原谱未明确其耗时` : '步骤时间采用已读取的原文时间依据'}，实际火候和熟度仍需现场检查`
     : '用户已核对用量并自行简写步骤、填写参考时长';
   return {
     id,
@@ -324,7 +363,9 @@ export function recipeFromDraft(draft: DraftRecipe, now = new Date()): PlannedRe
     source: {
       kind: 'edited',
       platform,
-      label: sourceMode ? '原谱读取 · HowToCook' : `本机整理 · 参考${platform}`,
+      label: sourceMode
+        ? `${sourceLanguage === 'en' ? '中文译本' : '原谱读取'} · ${platform}`
+        : `本机整理 · 参考${platform}`,
       checkedAt: now.toISOString().slice(0, 10),
       ...(author ? { author } : {}),
       sourceTitle,
@@ -334,10 +375,18 @@ export function recipeFromDraft(draft: DraftRecipe, now = new Date()): PlannedRe
             license: 'Unlicense' as const,
             retrievedAt: retrieved || now.toISOString(),
           }
-        : retrieved
-          ? { retrievedAt: retrieved }
-          : {}),
-      note: `${draft.retrieval === 'direct' ? '公开页面读取' : draft.retrieval === 'search-index' ? '搜索索引读取' : '用户粘贴或手动录入'}${retrieved ? '，读取时间 ' + retrieved : ''}；${servingsNote}，${timingNote}。${matchNote ? `本次明确选用了相近做法：${matchNote}。` : ``}来源内容与实际熟度未由掌勺独立核验；原文作者${author ? '为 ' + author : '未填写'}。仅在本机保存，不作为共享菜谱库条目。`,
+        : wiki
+          ? {
+              sourceRevision: wiki.revision,
+              license: 'CC BY-SA 4.0' as const,
+              retrievedAt: retrieved || now.toISOString(),
+            }
+          : retrieved
+            ? { retrievedAt: retrieved }
+            : {}),
+      ...(sourceLanguage ? { sourceLanguage } : {}),
+      ...(translation ? { translation } : {}),
+      note: `${draft.retrieval === 'direct' ? '公开页面读取' : draft.retrieval === 'search-index' ? '搜索索引读取' : '用户粘贴或手动录入'}${retrieved ? '，读取时间 ' + retrieved : ''}；${servingsNote}，${timingNote}。${matchNote ? `本次明确选用了相近做法或别名：${matchNote}。` : ``}${translation ? `中文翻译说明：${translation}。` : ``}${quantityReviewNote}${wiki ? '保留或改写的菜谱文字按 CC BY-SA 4.0 相同方式共享；本次已增加份量换算、步骤拆分或排程时间标注，属于对来源的改编。' : ''}来源内容与实际熟度未由掌勺独立核验；原文作者${author ? '为 ' + author : '未填写'}。仅在本机保存，不作为共享菜谱库条目。`,
       references: [
         { label: sourceTitle + ` · ${platform}原菜谱`, url },
         ...(hoc
@@ -347,7 +396,15 @@ export function recipeFromDraft(draft: DraftRecipe, now = new Date()): PlannedRe
                 url: `https://github.com/Anduin2017/HowToCook/blob/${hoc.snapshot}/LICENSE`,
               },
             ]
-          : []),
+          : wiki
+            ? [
+                {
+                  label: '原页历史 · 维基教科书贡献者记录',
+                  url: wikibooksHistoryUrl(wiki.title, wiki.language)!,
+                },
+                { label: '相同方式共享许可 · CC BY-SA 4.0', url: WIKIBOOKS_RECIPE_LICENSE_URL },
+              ]
+            : []),
       ],
     },
   };

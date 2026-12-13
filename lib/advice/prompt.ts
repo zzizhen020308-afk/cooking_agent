@@ -1,4 +1,9 @@
-import { remainingSeconds, type Plan, type TaskProgress } from '../kitchen/engine.ts';
+import {
+  remainingSeconds,
+  scaledIngredientAmount,
+  type Plan,
+  type TaskProgress,
+} from '../kitchen/engine.ts';
 import { ingredientsFor } from '../kitchen/catalog.ts';
 
 /** What the model is told about the current meal. Built in the browser, re-validated on the server. */
@@ -24,8 +29,7 @@ export function buildMealContext(
   progress: TaskProgress,
   now: number,
 ): AdviceMealContext {
-  const units = ingredientsFor(plan.recipes),
-    scale = plan.input.servings / 2;
+  const units = ingredientsFor(plan.recipes);
   const label = (t: { dishName: string; title: string }) => `${t.dishName}：${t.title}`;
   const done = plan.tasks.filter((t) => progress[t.id]?.status === 'done').map(label);
   const running = plan.tasks
@@ -51,10 +55,15 @@ export function buildMealContext(
     dishes: plan.recipes.map((r) => ({
       name: r.name,
       variant: r.variantName,
-      ingredients: r.ingredients.map(
-        (i) =>
-          `${units[i.id]?.name ?? i.id} ${Math.ceil(i.amount * scale)}${units[i.id]?.unit ?? ''}`,
-      ),
+      ingredients: r.ingredients.map((i) => {
+        const ingredient = units[i.id];
+        const amount = scaledIngredientAmount(
+          i.amount,
+          plan.input.servings,
+          ingredient?.unit ?? 'g',
+        );
+        return `${ingredient?.name ?? i.id} ${amount}${ingredient?.unit ?? ''}`;
+      }),
       steps: r.steps.map(
         (s, i) => `${i + 1}. ${s.title}（约 ${s.minutes} 分钟）：${clip(s.detail, 120)}`,
       ),

@@ -2,11 +2,12 @@
 import { ArrowRight, BookOpen, Check, Clock, CookingPot } from 'lucide-react';
 import {
   DISHES,
-  INGREDIENTS,
+  ingredientsFor,
   equipmentFor,
   recipesForDish,
   type Recipe,
 } from '@/lib/kitchen/catalog';
+import { scaledIngredientAmount } from '@/lib/kitchen/engine';
 import { RECIPE_SOURCES, type RecipeSource } from '@/lib/kitchen/sources';
 import { SourceNote } from './source-note';
 
@@ -39,17 +40,19 @@ export function RecipeVariants({
         <p className="variant-locked">这餐正在做，当前做法已固定。完成或结束本次烹饪后再切换。</p>
       )}
       {variants.map((r) => {
-        const chosen = r.id === current?.id && r.revision === current.revision;
+        const definitions = ingredientsFor([r]),
+          currentDefinitions = ingredientsFor(current ? [current] : []),
+          chosen = r.id === current?.id && r.revision === current.revision;
         const changes = current
           ? r.ingredients
               .filter((i) => current.ingredients.find((c) => c.id === i.id)?.amount !== i.amount)
-              .map((i) => INGREDIENTS[i.id].name)
+              .map((i) => definitions[i.id].name)
           : [];
         const source = (r as Recipe & { source?: RecipeSource }).source || RECIPE_SOURCES[r.id];
         const removed = current
           ? current.ingredients
               .filter((i) => !r.ingredients.some((c) => c.id === i.id))
-              .map((i) => INGREDIENTS[i.id].name)
+              .map((i) => currentDefinitions[i.id].name)
           : [];
         return (
           <article key={r.id} className={`variant-option ${chosen ? 'chosen' : ''}`}>
@@ -77,7 +80,7 @@ export function RecipeVariants({
               {r.ingredients
                 .map(
                   (i) =>
-                    `${INGREDIENTS[i.id].name} ${Math.ceil((i.amount * servings) / 2)}${INGREDIENTS[i.id].unit}`,
+                    `${definitions[i.id].name} ${scaledIngredientAmount(i.amount, servings, definitions[i.id].unit)}${definitions[i.id].unit}`,
                 )
                 .join(' · ')}
             </p>

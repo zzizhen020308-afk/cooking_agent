@@ -13,13 +13,24 @@ import {
   type DraftStep,
 } from '@/lib/kitchen/import-recipe';
 
-import { sourceDraftFromCandidate, type SourceRecipeCandidate } from '@/lib/kitchen/source-draft';
-type Candidate = SourceRecipeCandidate;
+import {
+  isReusableSourceCandidate,
+  sourceDraftFromCandidate,
+  type SourceRecipeCandidate,
+} from '@/lib/kitchen/source-draft';
+type Candidate = SourceRecipeCandidate & {
+  originalIngredients?: string[];
+  originalSteps?: string[];
+};
+type Coverage = { source: string; indexedEntries: number; unit: string; note: string };
+type Provider = 'all' | 'HowToCook' | 'wikibooks' | 'english' | 'xiachufang';
 type SearchResponse = {
   status: 'ok' | 'not_configured' | 'restricted' | 'unavailable';
   candidates: Candidate[];
   searchUrl: string;
   message: string;
+  coverage?: Coverage;
+  coverages?: Coverage[];
   indexStats?: {
     totalRecipeFiles: number;
     uniqueTitles: number;
@@ -62,7 +73,7 @@ export function OnlineRecipes({
   onImport: (recipe: PlannedRecipe) => void;
   onClose: () => void;
 }) {
-  const [provider, setProvider] = useState<'HowToCook' | 'xiachufang'>('HowToCook'),
+  const [provider, setProvider] = useState<Provider>('all'),
     [preview, setPreview] = useState<{
       candidate: Candidate;
       prepared: ReturnType<typeof sourceDraftFromCandidate>;
@@ -97,7 +108,7 @@ export function OnlineRecipes({
       return;
     }
     if (kind === 'import' && !recipeSourceUrl(value)) {
-      setError('请填写下厨房原页或 HowToCook 固定版本菜谱的 HTTPS 链接。');
+      setError('请填写下厨房原页、HowToCook 固定版本，或维基教科书固定修订的 HTTPS 链接。');
       return;
     }
     abort.current?.abort();
@@ -127,7 +138,7 @@ export function OnlineRecipes({
           typeof data?.message === 'string' ? data.message : '这次读取未完成，请稍后重试。',
         );
       const candidates = data.candidates
-        .slice(0, 3)
+        .slice(0, 6)
         .filter(
           (c) =>
             typeof c?.title === 'string' &&
@@ -153,7 +164,7 @@ export function OnlineRecipes({
     }
   }
   function chooseCandidate(candidate: Candidate) {
-    if (candidate.platform === 'HowToCook' && candidate.license === 'Unlicense') {
+    if (isReusableSourceCandidate(candidate)) {
       setPreview({
         candidate,
         prepared: sourceDraftFromCandidate(candidate, initialQuery || candidate.title),
@@ -238,8 +249,8 @@ export function OnlineRecipes({
   return (
     <div className="online-recipes">
       <p className="online-intro">
-        本地没收录的菜，优先联网读取 HowToCook
-        的完整开放菜谱。来源、用量和时间依据会保留；下厨房仍可选。
+        本地没收录的菜，会从
+        HowToCook、中文维基教科书和已核对的英文中文译本中查找完整做法。保留原文、版本与许可；用量不明时先核对。
       </p>
       <label className="online-provider">
         菜谱来源
@@ -255,7 +266,10 @@ export function OnlineRecipes({
             if (query.trim()) void requestSearch('search', query, next);
           }}
         >
-          <option value="HowToCook">HowToCook · 完整开放菜谱</option>
+          <option value="all">全部完整菜谱来源</option>
+          <option value="HowToCook">HowToCook · 开放菜谱</option>
+          <option value="wikibooks">维基教科书 · 中文食谱</option>
+          <option value="english">英文菜谱 · 已核对中文译本</option>
           <option value="xiachufang">下厨房 · 搜索与手动导入</option>
         </select>
       </label>
@@ -287,20 +301,37 @@ export function OnlineRecipes({
       )}
       {result?.indexStats && (
         <p className="online-fine online-index-count">
-          本次可检索 {result.indexStats.totalRecipeFiles} 份配方文件，含饮品、酱料等
+          HowToCook 本次可检索 {result.indexStats.totalRecipeFiles} 份配方文件，含饮品、酱料等
           {result.indexStats.templateFiles ? `及 ${result.indexStats.templateFiles} 份模板` : null}
           ；不是同等数量的家常菜，也不表示全部可直接生成计划。
         </p>
       )}
+      {(result?.coverages || (result?.coverage ? [result.coverage] : [])).map((coverage) => (
+        <p className="online-fine online-index-count" key={coverage.source}>
+          {coverage.source}：本次索引 {coverage.indexedEntries} {coverage.unit}。{coverage.note}
+        </p>
+      ))}
       <a
         className="text-button online-source-link"
         href={
-          provider === 'HowToCook' ? 'https://github.com/Anduin2017/HowToCook' : searchLink(query)
+          provider === 'HowToCook'
+            ? 'https://github.com/Anduin2017/HowToCook'
+            : provider === 'xiachufang'
+              ? searchLink(query)
+              : provider === 'english'
+                ? 'https://en.wikibooks.org/wiki/Cookbook:Recipes'
+                : 'https://zh.wikibooks.org/wiki/食譜'
         }
         target="_blank"
         rel="noopener noreferrer"
       >
-        查看{provider === 'HowToCook' ? 'HowToCook 开放菜谱来源' : '下厨房搜索结果'}
+        {provider === 'all'
+          ? '查看新增的维基教科书来源'
+          : provider === 'english'
+            ? '查看英文原站'
+            : provider === 'xiachufang'
+              ? '查看下厨房搜索结果'
+              : '查看当前菜谱来源'}
         <ArrowUpRight size={13} />
       </a>
       {result?.candidates.map((candidate) => {
@@ -319,6 +350,7 @@ export function OnlineRecipes({
               <p>
                 {candidate.platform || '下厨房'} ·{' '}
                 {candidate.author ? `作者 ${candidate.author}` : '作者尚待核对'} ·{' '}
+                {candidate.sourceLanguage === 'en' ? '中文译本 · ' : ''}
                 {complete
                   ? '已读取用料和步骤，仍需核对'
                   : hasFields
@@ -338,7 +370,7 @@ export function OnlineRecipes({
                 <ArrowUpRight size={12} />
               </a>
               <button className="secondary" onClick={() => chooseCandidate(candidate)}>
-                {complete && candidate.platform === 'HowToCook'
+                {complete && isReusableSourceCandidate(candidate)
                   ? '查看完整做法'
                   : complete
                     ? '核对并整理'
@@ -358,7 +390,7 @@ export function OnlineRecipes({
             {preview.candidate.platform} · {preview.candidate.author || '社区贡献者'} ·{' '}
             {preview.candidate.license} · 读取{' '}
             {new Date(preview.candidate.retrievedAt).toLocaleDateString('zh-CN')} · 来源版本{' '}
-            {preview.candidate.snapshot?.slice(0, 7)}
+            {preview.candidate.sourceRevision || preview.candidate.snapshot?.slice(0, 7)}
           </p>
           <a
             className="text-button"
@@ -369,6 +401,41 @@ export function OnlineRecipes({
             查看本次原谱与贡献者记录
             <ArrowUpRight size={13} />
           </a>
+          {preview.candidate.sourceLanguage === 'en' && (
+            <p className="online-review-note">
+              英文原题：{preview.candidate.sourceTitle}。{preview.candidate.translation}
+            </p>
+          )}
+          {preview.candidate.license === 'CC BY-SA 4.0' && (
+            <p className="online-fine">
+              来源及本次整理的菜谱正文采用{' '}
+              <a
+                href="https://creativecommons.org/licenses/by-sa/4.0/"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                CC BY-SA 4.0
+              </a>
+              ；用量换算、中文翻译和排程时间属于掌勺整理，非原站新增声明。
+            </p>
+          )}
+          {preview.candidate.originalSteps?.length && (
+            <details className="online-paste">
+              <summary>查看英文原文对照</summary>
+              <h4>Ingredients</h4>
+              <ul>
+                {preview.candidate.originalIngredients?.map((i, index) => (
+                  <li key={index}>{i}</li>
+                ))}
+              </ul>
+              <h4>Procedure</h4>
+              <ol>
+                {preview.candidate.originalSteps.map((step, index) => (
+                  <li key={index}>{step}</li>
+                ))}
+              </ol>
+            </details>
+          )}
           <p className="online-fine">
             {preview.prepared.draft.servingsBasis === 'source'
               ? `原谱基准 ${preview.prepared.draft.baseServings} 人份`
@@ -494,7 +561,7 @@ export function OnlineRecipes({
               value={draft.url}
               onChange={(e) => change('url', e.target.value)}
               maxLength={1200}
-              placeholder="下厨房原页或 HowToCook 固定版本 .md 链接"
+              placeholder="已支持来源的固定原文链接"
               inputMode="url"
             />
           </label>

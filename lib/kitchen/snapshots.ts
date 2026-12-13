@@ -151,6 +151,9 @@ export function validateRecipeSnapshots(raw: unknown, max = 24): PlannedRecipe[]
         (s.platform !== '维基教科书' ||
           !text(s.sourceRevision, 20) ||
           !/^[1-9]\d{0,19}$/.test(s.sourceRevision))) ||
+      (s.sourceLanguage !== undefined && !['zh', 'en'].includes(s.sourceLanguage)) ||
+      (s.translation !== undefined && !text(s.translation, 1000)) ||
+      (s.sourceLanguage === 'en' && !text(s.translation, 1000)) ||
       (s.retrievedAt !== undefined &&
         (!text(s.retrievedAt, 40) ||
           !/^\d{4}-\d{2}-\d{2}T/.test(s.retrievedAt) ||
@@ -199,16 +202,18 @@ export function validateRecipeSnapshots(raw: unknown, max = 24): PlannedRecipe[]
               urls.find((url) => wikibooksSourceIdentity(url)?.revision === s.sourceRevision),
             )
           : null;
-        const history = identity ? wikibooksHistoryUrl(identity.title) : null;
+        const history = identity ? wikibooksHistoryUrl(identity.title, identity.language) : null;
         const allowed = new Set([primary, history, WIKIBOOKS_RECIPE_LICENSE_URL]);
         if (
           !identity ||
           r.id !== identity.id ||
           r.dishId !== identity.id ||
           s.snapshot !== undefined ||
+          s.sourceLanguage !== identity.language ||
+          s.sourceTitle !== identity.title ||
           s.license !== 'CC BY-SA 4.0' ||
           !s.retrievedAt ||
-          !text(s.author, 200) ||
+          s.author !== '维基教科书贡献者' ||
           !primary ||
           !history ||
           !urls.includes(primary) ||
